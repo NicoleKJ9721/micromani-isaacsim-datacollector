@@ -119,7 +119,7 @@ def validate_urdf_grippers() -> None:
         check(first in axes and second in axes, f"missing URDF gripper pair {first}/{second}")
         dot = sum(a * b for a, b in zip(axes[first], axes[second]))
         check(dot < -0.99, f"{first}/{second} axes must be opposite for relative gripper motion")
-        check(limits[first] == (0.0, 0.01) and limits[second] == (0.0, 0.01), f"{first}/{second} limits mismatch")
+        check(limits[first] == limits[second] == (0.0, 0.013), f"{first}/{second} limits mismatch")
 
 
 def validate_extension() -> None:

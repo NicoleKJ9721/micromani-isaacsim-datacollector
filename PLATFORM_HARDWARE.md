@@ -13,6 +13,8 @@
 - [E2E 相机配置](https://github.com/ccoxo/E2EAPP_MicroMani/blob/3efb583/backend/core/defaults.py)
 - [项目配置与验收记录](docs/HARDWARE_COMMISSIONING_20261109.md)
 
+当前动态装配场景为 `outputs/assembly_physics/micromani_assembly.usda`。双侧 EPG 的总开口为 0～26 mm，单指为 0～13 mm。当前速度和外观见文末复核。
+
 ## 实机主要运动部件及标称指标
 
 以下数据来自提供的表 4-1，为部件标称规格。重复定位精度以原表为准。
@@ -64,7 +66,7 @@
 
 VEYE-MIPI-IMX335 是采用相同图像传感器的板级模组，图片用于识别同芯片产品的形态。[VEYE 产品页](https://www.veye.cc/en/product/veye-mipi-imx335/)
 
-## 仿真逐项对照与复测
+## 2026-11-09 仿真逐项对照与复测（历史场景）
 
 2026-11-09 在 kj-ubuntu 的 Isaac Sim 5.1.0 上复验。左右臂共享下表的行程。运行时限位与控制代码及源 URDF 一致。
 
@@ -91,6 +93,43 @@ VEYE-MIPI-IMX335 是采用相同图像传感器的板级模组，图片用于识
 - [LeRobot 导出验证](outputs/hardware_alignment_tip_20261109/lerobot/micromani_validation.json)
 - 正式场景画面。[全局](outputs/hardware_alignment_tip_20261109/raw/episode_000000/images/global/000011.png) · [左腕](outputs/hardware_alignment_tip_20261109/raw/episode_000000/images/left_wrist/000011.png) · [右腕](outputs/hardware_alignment_tip_20261109/raw/episode_000000/images/right_wrist/000011.png)
 
-## 最新传感器复核
+## 2026-11-09 传感器复核
 
-1200×800 mm 面包板和双臂外移后的传感器位置、24 次逐轴加载、三路图像及实际视野复核见 [传感器复核报告](docs/SENSOR_AUDIT_20261109.md)。腕相机焦距已修正为约 8.015 mm，使工作面视野达到 40×30 mm；全局机位仍为未标定的斜视概览。当前启动场景为 `outputs/sensors_verified_20261109/micromani_equipped.usda`。
+1200×800 mm 面包板和双臂外移后的传感器位置、24 次逐轴加载、三路图像及实际视野复核见 [传感器复核报告](docs/SENSOR_AUDIT_20261109.md)。腕相机焦距已修正为约 8.015 mm，使工作面视野达到 40×30 mm；全局机位仍为未标定的斜视概览。当次复核使用的场景为 `outputs/sensors_verified_20261109/micromani_equipped.usda`。
+
+## 运动速度与加速度（2026-11-19）
+
+两臂采用相同的工作参数。直线量按单轴位移计，旋转量按关节角计。夹口开度等于两个夹指位移之和。
+
+| 运动轴／型号 | 厂家公开规格 | 仿真最高指令速度 | 仿真最高指令加速度 |
+|---|---|---:|---:|
+| X、Z／KXL06075，Y／KXL06050 | 50 mm 和 75 mm 两个行程系列的 N1-C 均为 30 mm/s；同手册 N1-F 为 35、N1-G 为 25 mm/s | 30 mm/s | 30 mm/s² |
+| RX／KRW06360 | 目录所列 0.004°/脉冲版本为 20°/s（5 kHz） | 5.73°/s | 28.65°/s² |
+| RZ／KGW04040 | KGW04040-L 为 15°/s（5 kHz） | 5.73°/s | 28.65°/s² |
+| RY／KRW04360 | 目录所列 0.006°/脉冲版本为 30°/s（5 kHz） | 5.73°/s | 28.65°/s² |
+| EPG006／参考 EPG26-006 | 选型表列出 26 mm、0.25 s 和 104 mm/s（夹口宽度变化） | 单指 52 mm/s，夹口 104 mm/s | 单指 350 mm/s²，夹口 700 mm/s² |
+
+KXL06050 和 KXL06075 共用 N1-C 的目录值。Z 轴沿用同一参考速度，垂直负载下的最高速度尚无实测。EPG 选型表的 104 mm/s 等于 26 mm ÷ 0.25 s；曲线的瞬时峰值未公开。仿真将 104 mm/s 用作夹口速度上限，保留两端平滑起停，因此空载全行程的指令时长为 0.469 s。所有加速度均为仿真轨迹参数。
+
+各轴使用同一段五次多项式时间曲线，取满足所有轴速度和加速度的最长运动时间；单轴或多轴指令均经过此计算。源 URDF 和动态装配 USD 的关节速度上限与轨迹限速一致。加速度限值用于驱动参考轨迹。接触冲击产生的瞬时物理加速度需单独评价。实机加速度上限仍需核对电机及驱动器型号、加减速时间、传动比和实际安装负载，尤其是垂直 Z 轴。
+
+[骏河 KXL 手册，PDF 第 16、18 页](https://jpn.surugaseiki.com/dcms_media/other/PGF17-0009-001_Manual_KXL_KZL_EN.pdf) · [骏河 KRW 原厂目录](https://de.c.misumi-ec.com/book/SUR1_SEA_03/pdf/0072.pdf) · [骏河 KGW 手册](https://jpn.surugaseiki.com/dcms_media/other/PGF17-0013-001_Manual_KGW_EN.pdf) · [钧舵 EPG 系列](https://www.jodell-robotics.com/product-detail?id=2)
+
+[EPG26-006 选型表，第 12 页](https://xashele.obs.cn-north-4.myhuaweicloud.com/files/%E7%94%B5%E7%88%AA%E4%BA%A7%E5%93%81%E6%89%8B%E5%86%8C-%E8%88%8D%E5%8B%9201.pdf) · [EPG 26 mm / 0.25 s 产品规格](https://www.ducorobots.cn/ecologyinfo/586.html)
+
+初版动态装配场景的极限位置、干涉部位、双臂协调路点和连续驱动结果见[14 轴全行程验收](docs/FULL_TRAVEL_VALIDATION_20261119.md)。
+
+## 当前装配场景的外观与复测
+
+KXL 直线台采用细纹镀镍钢表面，旋转台和偏转台区分黑色氧化壳、机加工法兰、紧固件和线缆。两侧 EPG 的枪灰色壳体、黑端盖、银色滑块和蓝色指示灯对应用户提供的照片，定制 TPU 指端采用哑光非金属材质。HKVL-36A 保留 Φ36×21 mm 包络，并在深色端面增加三个金属嵌件。三路相机有外壳和镜筒，腕部支架接到现有 CAD 银色安装面，全局支架依照已有机位搭建。外壳、支架、嵌件和材质反射参数均为照片参考近似，外壳与支架只参与渲染。防碰撞检查覆盖双臂原 CAD、夹指和操作台。遥操作主手在仿真场景之外。
+
+同一台 RTX 4070 Laptop、同一机位和三路 640×480 RGB，每组预热 24 帧后统计 48 帧。原场景与更新后场景的三路渲染及像素读回中位耗时分别为 14.33、14.43 ms，P95 分别为 18.45、19.28 ms。耗时仅包含渲染和读回。夹爪近景、整机和三路采集画面均由 Isaac Sim 5.1.0 输出。
+
+| 验收项目 | 仿真结果 |
+| --- | --- |
+| 双爪同步全开及闭合 | 两侧总开口均从约 0 到 26.000 mm 再闭合，单程约 0.470 仿真秒，空载两爪接触力为零。夹口实测峰值约 103.56 mm/s。 |
+| 14 轴与双臂协调 | 82 条路径预检中 57 条到位、25 条存在 CAD 干涉而被拒绝。7 段连续物理驱动覆盖全部 14 轴，全部到位。直线轴记录到约 30.0 mm/s。 |
+| 实物形状的装配工件 | 原有两套抓取工况通过双指接触和 2 mm 提升保持检查，包括左爪夹腔体与右爪夹套筒。 |
+| 工程检查 | 交付验证和 63 项自动测试通过。 |
+
+[更新前总览](outputs/hardware_reference_26mm/baseline_repeat/overview.jpg) · [更新后总览](outputs/hardware_reference_26mm/final/overview.jpg) · [夹爪近景](outputs/hardware_reference_26mm/final/detail.jpg) · [三路画面](outputs/hardware_reference_26mm/final/cameras.jpg) · [闭环开合记录](outputs/hardware_reference_26mm/final_motion/jaws26.json) · [全行程与协调轨迹](outputs/hardware_reference_26mm/motion/swept_drives.json) · [渲染计时原始数据](outputs/hardware_reference_26mm/final/timing.json)

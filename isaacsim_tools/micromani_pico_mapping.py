@@ -16,7 +16,7 @@ def _as_float(value, default: float = 0.0) -> float:
         result = float(value)
         if math.isfinite(result):
             return result
-    except Exception:
+    except (TypeError, ValueError, OverflowError):
         pass
     return default
 
@@ -98,7 +98,7 @@ class PicoTeleopMapper:
         action[idx[f"joint3_{prefix}"]] += (trigger - grip) * self.linear_step_m
         action[idx[f"joint4_{prefix}"]] += secondary_x * self.rotation_step_rad
         action[idx[f"joint5_{prefix}"]] += secondary_y * self.rotation_step_rad * 0.5
-        action[idx[f"joint6_{prefix}"]] += (trigger - 0.5) * self.rotation_step_rad * 0.5
+        action[idx[f"joint6_{prefix}"]] += (trigger - grip) * self.rotation_step_rad * 0.5
         action[idx[f"{prefix}_gripper"]] += (trigger - grip) * self.gripper_step_m
 
 

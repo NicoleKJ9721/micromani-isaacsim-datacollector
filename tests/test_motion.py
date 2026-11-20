@@ -62,3 +62,32 @@ class MotionClientTests(unittest.TestCase):
   from micromani_client import MicroManiClient
   c=MicroManiClient();c._last_command_id='failed';c.command=lambda _: {'status':'failed'}
   with self.assertRaises(RuntimeError):c.wait_motion(timeout=1)
+
+class ControlInputTests(unittest.TestCase):
+    def test_neutral_or_unreported_hand_holds_position(self):
+        from micromani_pico_mapping import PicoTeleopMapper
+        mapper = PicoTeleopMapper()
+        home = list(mapper.action)
+        self.assertEqual(mapper.map_packet({'left': {'trigger': 0, 'grip': 0}}), home)
+        moved = mapper.map_packet({'left': {'trigger': 1}})
+        self.assertGreater(moved[5], home[5])
+        self.assertEqual(moved[7:], home[7:])
+        self.assertEqual(mapper.map_packet({'left': {'grip': 1}})[5], home[5])
+
+    def test_nonfinite_direct_commands_do_not_change_mapper_state(self):
+        from micromani_pico_mapping import PicoTeleopMapper
+        mapper = PicoTeleopMapper()
+        for value in (math.inf, -math.inf, math.nan):
+            target = list(mapper.action)
+            target[0] = value
+            with self.assertRaises(ValueError):
+                mapper.map_packet({'axes': target})
+            self.assertEqual(mapper.action, list(DEFAULT_HOME_ACTION))
+
+    def test_stop_never_turns_invalid_feedback_into_a_limit_target(self):
+        motion = JointMotion(DEFAULT_HOME_ACTION)
+        measured = list(DEFAULT_HOME_ACTION)
+        measured[0] = math.nan
+        with self.assertRaises(ValueError):
+            motion.stop(measured)
+        self.assertEqual(motion.target, list(DEFAULT_HOME_ACTION))

@@ -1,0 +1,78 @@
+[
+  {
+    "command_opening_mm": 26.0,
+    "status": "reached",
+    "duration_reference_s": 0.46874999999999994,
+    "reached_s": 0.46979166666666666,
+    "finger_positions_mm": [
+      12.999985694885254,
+      12.99998664855957,
+      12.999983787536621,
+      12.999988555908203
+    ],
+    "peak_aperture_speed_mm_s": [
+      103.55529022216797,
+      103.55803680419922
+    ],
+    "free_contact": {
+      "left": {
+        "finger_contact_n": [
+          0.0,
+          0.0
+        ],
+        "grip_force_n": 0.0,
+        "bilateral_contact": false,
+        "source": "simulated_finger_contact",
+        "definition": "mean_of_two_finger_contact_magnitudes"
+      },
+      "right": {
+        "finger_contact_n": [
+          0.0,
+          0.0
+        ],
+        "grip_force_n": 0.0,
+        "bilateral_contact": false,
+        "source": "simulated_finger_contact",
+        "definition": "mean_of_two_finger_contact_magnitudes"
+      }
+    }
+  },
+  {
+    "command_opening_mm": 0.0,
+    "status": "reached",
+    "duration_reference_s": 0.46874999999999994,
+    "reached_s": 0.46979166666666666,
+    "finger_positions_mm": [
+      1.1929401807719842e-05,
+      1.066050936060492e-05,
+      1.0999414371326566e-05,
+      1.2034669452987146e-05
+    ],
+    "peak_aperture_speed_mm_s": [
+      103.55529022216797,
+      103.55895233154297
+    ],
+    "free_contact": {
+      "left": {
+        "finger_contact_n": [
+          0.0,
+          0.0
+        ],
+        "grip_force_n": 0.0,
+        "bilateral_contact": false,
+        "source": "simulated_finger_contact",
+        "definition": "mean_of_two_finger_contact_magnitudes"
+      },
+      "right": {
+        "finger_contact_n": [
+          0.0,
+          0.0
+        ],
+        "grip_force_n": 0.0,
+        "bilateral_contact": false,
+        "source": "simulated_finger_contact",
+        "definition": "mean_of_two_finger_contact_magnitudes"
+      }
+    }
+  }
+]

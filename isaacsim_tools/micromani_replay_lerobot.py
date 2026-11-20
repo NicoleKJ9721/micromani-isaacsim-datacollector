@@ -5,6 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import socket
 import time
 from pathlib import Path
@@ -25,7 +26,10 @@ def parse_args() -> argparse.Namespace:
     parser.add_argument("--max-frames", type=int, default=0, help="0 means replay the whole episode")
     parser.add_argument("--speed", type=float, default=1.0)
     parser.add_argument("--report", default=None)
-    return parser.parse_args()
+    args = parser.parse_args()
+    if not math.isfinite(args.speed) or args.speed <= 0:
+        parser.error("--speed must be finite and greater than zero")
+    return args
 
 
 def load_replay_contract(root, allow_legacy=False):
@@ -38,7 +42,7 @@ def load_replay_contract(root, allow_legacy=False):
     return SimContract.from_metadata(metadata)
 
 
-def main() -> None:
+def main() -> int:
     args = parse_args()
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
@@ -46,7 +50,7 @@ def main() -> None:
     dataset = LeRobotDataset(args.repo_id, root=Path(args.dataset_root), episodes=[args.episode], return_uint8=True)
     fps = int(dataset.fps)
     count = len(dataset) if args.max_frames <= 0 else min(len(dataset), args.max_frames)
-    sleep_s = (1.0 / fps) / max(args.speed, 1e-6)
+    sleep_s = (1.0 / fps) / args.speed
     sent = 0
     acks = 0
     errors = []
@@ -77,7 +81,7 @@ def main() -> None:
                     if not ack.get("ok"):
                         raise RuntimeError(str(ack.get("error", "command rejected")))
                     acks += 1
-                except Exception as exc:
+                except (ValueError, AttributeError, RuntimeError) as exc:
                     errors.append(f"ack failed at frame {index}: {exc}")
                     break
             time.sleep(sleep_s)
@@ -102,7 +106,8 @@ def main() -> None:
         report_path.parent.mkdir(parents=True, exist_ok=True)
         report_path.write_text(json.dumps(report, ensure_ascii=False, indent=2), encoding="utf-8")
     print(json.dumps(report, ensure_ascii=False, indent=2))
+    return 1 if errors else 0
 
 
 if __name__ == "__main__":
-    main()
+    raise SystemExit(main())

@@ -52,7 +52,11 @@ class ContactGuard:
             wrist = float(wrist_residual_n)
             if len(force) != 2 or not all(math.isfinite(v) and v >= 0 for v in force + [wrist, stamp]):
                 return stop('invalid_sensor_value')
-            if any(w['saturated'] for w in state['force_torque'].values()):
+            wrists = state['force_torque']
+            flags = (wrists['left_wrist']['saturated'], wrists['right_wrist']['saturated'])
+            if any(type(flag) is not bool for flag in flags):
+                return stop('missing_or_invalid_sensor_value')
+            if any(flags):
                 return stop('saturated_wrist_sensor')
         except (KeyError, TypeError, ValueError):
             return stop('missing_or_invalid_sensor_value')

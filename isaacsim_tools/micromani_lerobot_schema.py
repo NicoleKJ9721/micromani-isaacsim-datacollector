@@ -57,14 +57,14 @@ JOINT_LIMITS = {
     "joint4_left": (-3.1416, 3.1416),
     "joint5_left": (-0.1396, 0.1396),
     "joint6_left": (-3.1416, 3.1416),
-    "left_gripper": (0.0, 0.01),
+    "left_gripper": (0.0, 0.013),
     "joint1_right": (0.0, 0.075),
     "joint2_right": (0.0, 0.05),
     "joint3_right": (0.0, 0.075),
     "joint4_right": (-3.1416, 3.1416),
     "joint5_right": (-0.1396, 0.1396),
     "joint6_right": (-3.1416, 3.1416),
-    "right_gripper": (0.0, 0.01),
+    "right_gripper": (0.0, 0.013),
 }
 
 # Retracted, staggered start: CAD cross-arm finger AABBs are >=17 mm apart.
@@ -170,6 +170,8 @@ def clip_control_action(action: Iterable[float]) -> list[float]:
         raise ValueError(f"expected {len(CONTROL_ORDER)} control values, got {len(values)}")
     clipped = []
     for name, value in zip(CONTROL_ORDER, values):
+        if not math.isfinite(value):
+            raise ValueError(f"{name}: non-finite control value")
         lo, hi = JOINT_LIMITS[name]
         clipped.append(min(max(value, lo), hi))
     return clipped

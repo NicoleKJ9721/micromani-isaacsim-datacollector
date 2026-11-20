@@ -13,18 +13,18 @@ class APITests(unittest.TestCase):
     def tearDown(self):self.api.close()
     def test_transport_validation_and_symmetric_gripper(self):
         self.assertEqual(len(self.client.schema()['control_order']),14)
-        for body in ({'joints':{'joint_finger1_left':.001}}, {'joints':{'left_gripper':.011}},
+        for body in ({'joints':{'joint_finger1_left':.001}}, {'joints':{'left_gripper':.01301}},
                      {'axes':[0]*13}, {'joints':{'left_gripper':'nan'}}, {'joints':{}},
                      {'axes':[0]*14,'joints':{'left_gripper':0}}):
             with self.assertRaises(HTTPError) as cm:self.client._request('/v1/commands',body)
             self.assertEqual(cm.exception.code,400)
-        reply=self.client.set_gripper('left',4.5)
+        reply=self.client.set_gripper('left',26.)
         self.assertEqual(reply['status'],'accepted');seen=[]
         a,cid=self.api.apply_next(DEFAULT_HOME_ACTION,seen.append,3.)
         self.assertEqual(cid,reply['id']);self.assertEqual(self.client.wait(cid)['status'],'applied')
         raw=control_action_to_raw_targets(a)
-        self.assertEqual(raw['joint_finger1_left'],.00225)
-        self.assertEqual(raw['joint_finger2_left'],.00225)
+        self.assertEqual(raw['joint_finger1_left'],.013)
+        self.assertEqual(raw['joint_finger2_left'],.013)
         self.assertEqual(a[7:],list(DEFAULT_HOME_ACTION)[7:])
     def test_partial_commands_merge_at_apply_time(self):
         self.client.set_joints({'joint1_left':.003})

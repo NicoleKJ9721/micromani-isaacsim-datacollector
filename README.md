@@ -2,7 +2,7 @@
 
 [![Isaac Sim preview of the two grippers picking up and assembling the parts](docs/media/synchronized-assembly-preview.gif)](docs/media/synchronized-assembly.mp4?raw=1)
 
-[Watch the full simulation (MP4, 1:29)](docs/media/synchronized-assembly.mp4?raw=1). The two grippers pick up the gold cavity and sleeve together, turn them horizontal, and align them for insertion. The recording shows all three camera views and the wrist and fingertip forces.
+[Watch the full simulation (MP4, 1:29)](docs/media/synchronized-assembly.mp4?raw=1). The two grippers pick up the gold cavity and sleeve together, turn them horizontal, and align them for insertion. The recording shows all three camera views and the wrist and fingertip forces. [Controller and verification](examples/synchronized_assembly/README.md).
 
 This repository contains the MicroMani bimanual micromanipulator URDF assets, Isaac Sim setup scripts, a lightweight Isaac Sim extension, and a LeRobot-compatible virtual operation data collection pipeline.
 

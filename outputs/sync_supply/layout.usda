@@ -1,0 +1,19 @@
+#usda 1.0
+(
+    upAxis = "Z"
+    subLayers = [@../assembly_vertical/micromani_assembly.usda@]
+)
+over "World"
+{
+    over "TableParts"
+    {
+        over "gold_cavity_1"
+        {
+            double3 xformOp:translate = (-0.039, -0.0834, 0.20089154)
+        }
+        over "sleeve_2"
+        {
+            double3 xformOp:translate = (0.043, -0.0973, 0.19990)
+        }
+    }
+}

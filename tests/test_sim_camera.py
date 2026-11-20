@@ -47,3 +47,20 @@ class SynchronizationTests(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'synchronization timeout'):
                 synchronize_cameras(world,{'camera':SimpleNamespace(get_current_frame=lambda:frame)},max_renders=2)
             self.assertEqual(frame['rendering_time'],stamp)
+
+    def test_recorder_uses_the_samples_that_passed_synchronization(self):
+        from micromani_record_session import synchronize_cameras
+        rgb = np.full((480, 640, 3), 7, dtype=np.uint8)
+        camera = SimpleNamespace(get_current_frame=lambda: {'rgb': rgb, 'rendering_time': 2.})
+        samples = synchronize_cameras(SimpleNamespace(current_time=2.), {'global': camera})
+        image, stamp = samples['global']
+        self.assertEqual(stamp, 2.)
+        np.testing.assert_array_equal(image, rgb)
+
+    def test_nonfinite_rgb_cannot_be_saved_as_black_pixels(self):
+        from micromani_collect_isaac import as_uint8_rgb
+        for value in (np.nan, np.inf, -np.inf):
+            frame = np.zeros((2, 2, 4), dtype=np.float32)
+            frame[0, 0, 0] = value
+            with self.assertRaisesRegex(ValueError, 'finite'):
+                as_uint8_rgb(frame)

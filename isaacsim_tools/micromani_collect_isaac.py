@@ -100,8 +100,9 @@ def as_uint8_rgb(rgba):
         raise ValueError(f"unexpected camera frame shape {arr.shape}")
     rgb = arr[:, :, :3]
     if rgb.dtype != np.uint8:
-        high = float(rgb.max()) if rgb.size else 0.0
-        if high <= 1.0:
+        if not np.isfinite(rgb).all():
+            raise ValueError("non-finite RGB camera values")
+        if rgb.max() <= 1.0:
             rgb = rgb * 255.0
         rgb = np.clip(rgb, 0, 255).astype(np.uint8)
     return rgb

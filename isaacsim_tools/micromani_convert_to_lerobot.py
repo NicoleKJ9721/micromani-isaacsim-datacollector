@@ -5,7 +5,7 @@ from __future__ import annotations
 
 import argparse
 import json
-import shutil
+import tempfile
 import sys
 from pathlib import Path
 
@@ -66,7 +66,10 @@ def row_force_torque_vector(row: dict) -> list[float]:
 
 
 def raw_session_has_force_torque(rows: list[dict]) -> bool:
-    return bool(rows) and all("observation_force_torque" in row or "force_torque" in row for row in rows)
+    available = sum("observation_force_torque" in row or "force_torque" in row for row in rows)
+    if 0 < available < len(rows):
+        raise ValueError("mixed force/torque availability in legacy episode")
+    return available > 0
 
 
 def validate_raw_session(raw_session: Path, manifest: dict, rows: list[dict], has_force_torque: bool) -> None:
@@ -149,16 +152,25 @@ def convert() -> dict:
                                 image_dtype=args.image_dtype, overwrite=args.overwrite)
         print(json.dumps(report, ensure_ascii=False, indent=2))
         return report
+    from micromani_export_session import publish_export, validate_export_paths
+    validate_export_paths(raw_session, output_root, args.overwrite)
+    output_root.parent.mkdir(parents=True, exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output_root.parent, prefix=output_root.name+'.staging-') as tmp:
+        staging = Path(tmp)/'dataset'
+        validation = convert_legacy(args, raw_session, staging, output_root)
+        backup = publish_export(staging, output_root, args.overwrite)
+    if backup is not None:
+        validation['previous_output_backup'] = backup
+    print(json.dumps(validation, ensure_ascii=False, indent=2))
+    return validation
+
+
+def convert_legacy(args, raw_session, staging, output_root):
     manifest = json.loads((raw_session / "manifest.json").read_text(encoding="utf-8"))
     episode_dir = raw_session / manifest["episode_dir"]
     rows = load_jsonl(episode_dir / "frames.jsonl")
     has_force_torque = raw_session_has_force_torque(rows)
     validate_raw_session(raw_session, manifest, rows, has_force_torque=has_force_torque)
-
-    if output_root.exists():
-        if not args.overwrite:
-            raise FileExistsError(f"{output_root} already exists; pass --overwrite to replace it")
-        shutil.rmtree(output_root)
 
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
 
@@ -166,7 +178,7 @@ def convert() -> dict:
     dataset = LeRobotDataset.create(
         repo_id=args.repo_id,
         fps=int(manifest["fps"]),
-        root=output_root,
+        root=staging,
         robot_type=args.robot_type,
         features=features,
         use_videos=args.image_dtype == "video",
@@ -189,9 +201,13 @@ def convert() -> dict:
         dataset.add_frame(frame)
     dataset.save_episode(parallel_encoding=False)
     dataset.finalize()
-    force_torque_sidecars = write_force_torque_sidecars(output_root, rows, manifest) if has_force_torque else None
+    force_torque_sidecars = None
+    if has_force_torque:
+        force_torque_sidecars = write_force_torque_sidecars(staging, rows, manifest)
+        for key in ('jsonl', 'csv', 'metadata'):
+            force_torque_sidecars[key] = str(output_root / Path(force_torque_sidecars[key]).relative_to(staging))
 
-    loaded = LeRobotDataset(args.repo_id, root=output_root, episodes=[0], return_uint8=True)
+    loaded = LeRobotDataset(args.repo_id, root=staging, episodes=[0], return_uint8=True)
     sample = loaded[0]
     force_torque_shape = list(sample[FORCE_TORQUE_FEATURE_KEY].shape) if has_force_torque else None
     validation = {
@@ -209,10 +225,9 @@ def convert() -> dict:
             spec["feature_key"]: list(sample[spec["feature_key"]].shape) for spec in CAMERA_SPECS.values()
         },
     }
-    (output_root / "micromani_validation.json").write_text(
+    (staging / "micromani_validation.json").write_text(
         json.dumps(validation, ensure_ascii=False, indent=2), encoding="utf-8"
     )
-    print(json.dumps(validation, ensure_ascii=False, indent=2))
     return validation
 
 

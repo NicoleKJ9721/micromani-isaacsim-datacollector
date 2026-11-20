@@ -1,18 +1,34 @@
 """Bounded synchronized joint trajectories. No pose reads or USD dependencies."""
 import math
+from micromani_lerobot_schema import clip_control_action
 from micromani_sim_contract import validate_action
+
+# model side X, Y, Z, RX, RZ, RY, one jaw. Working values are SI per second
+# and SI per second squared. Vendor velocity references depend on motor suffix.
+AXIS_PROFILES = (
+    ('KXL06075', .030, .030),
+    ('KXL06050', .030, .030),
+    ('KXL06075', .030, .030),
+    ('KRW06360', .1, .5),
+    ('KGW04040', .1, .5),
+    ('KRW04360', .1, .5),
+    ('EPG006', .052, .35),
+)
 
 class JointMotion:
     # SI units: metres / radians, per finger for gripper.
-    velocity = [.002,.002,.002,.1,.1,.1,.0005]*2
-    acceleration = [.01,.01,.01,.5,.5,.5,.002]*2
+    velocity = [v for _,v,_ in AXIS_PROFILES]*2
+    acceleration = [a for _,_,a in AXIS_PROFILES]*2
     tolerance = [5e-6,5e-6,5e-6,5e-4,5e-4,5e-4,5e-6]*2
-    def __init__(self, initial):
+    def __init__(self, initial, clearance=None):
+        self.clearance = clearance
         self.reference=validate_action(initial);self.target=list(self.reference)
         self.start=list(self.reference);self.elapsed=0.;self.duration=0.;self.status='idle'
     def submit(self, target):
         target=validate_action(target)
         if self.status in ('moving','settling'):raise RuntimeError('motion busy; wait for motion terminal status or stop')
+        if self.clearance is not None:
+            self.clearance.check(self.reference, target)
         self.start=list(self.reference);self.target=target;self.elapsed=0.
         self.duration=max([.05]+[max(1.875*abs(b-a)/v,math.sqrt(5.774*abs(b-a)/acc))
              for a,b,v,acc in zip(self.start,target,self.velocity,self.acceleration)])
@@ -28,13 +44,12 @@ class JointMotion:
                 elif self.elapsed>self.duration+2.:self.status='contact_or_tracking_error'
         return list(self.reference)
     def stop(self, measured, preserve_grippers=False):
-        from micromani_lerobot_schema import CONTROL_ORDER,JOINT_LIMITS
-        hold=validate_action([max(JOINT_LIMITS[k][0],min(JOINT_LIMITS[k][1],v)) for k,v in zip(CONTROL_ORDER,measured)])
+        hold = clip_control_action(measured)
         if preserve_grippers:
             # Retain the already-applied drive reference, not the future target.
             # Replacing it with measured position would unload an established grip.
             for index in (6,13):hold[index]=self.reference[index]
-        self.reference=validate_action(hold)
+        self.reference=hold
         self.target=list(self.reference);self.status='stopped'
     def snapshot(self,measured):
         return dict(status=self.status,elapsed_s=self.elapsed,duration_s=self.duration,

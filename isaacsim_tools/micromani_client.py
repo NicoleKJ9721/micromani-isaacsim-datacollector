@@ -50,7 +50,7 @@ class MicroManiClient:
         frame=self.cameras()
         return {**frame['cameras'][name], 'age_wall_s':frame['age_wall_s'], 'stale':frame['stale']}
     def set_gripper(self, side, opening_mm, ttl_s=2.):
-        """One symmetric gripper command; nominal total opening in mm (0..20)."""
+        """One symmetric gripper command; nominal total opening in mm (0..26)."""
         if side not in ('left','right'): raise ValueError('side must be model left or right')
         return self.set_joints({side+'_gripper':float(opening_mm)/2000.},ttl_s)
     def command(self, command_id): return self._request('/v1/commands/'+command_id)

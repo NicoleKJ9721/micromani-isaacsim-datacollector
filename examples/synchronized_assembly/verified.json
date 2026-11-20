@@ -1,0 +1,107 @@
+{
+  "frames": 2673,
+  "seconds": 89.1,
+  "fps": 30,
+  "images": {
+    "global": 2673,
+    "left_wrist": 2673,
+    "right_wrist": 2673
+  },
+  "distinct_encoded_images": {
+    "global": 2673,
+    "left_wrist": 2673,
+    "right_wrist": 2673
+  },
+  "optical_depth_range_mm": [
+    1.3771762232601723,
+    1.3938537083289317
+  ],
+  "source": "three native simulated RGB streams, simulated wrist joint-reaction wrenches and finger contact forces",
+  "table_scene": "outputs/sync_supply/layout.usda",
+  "simulator_object_poses_read": false,
+  "test": "stable visual relative travel and persistent finger contacts",
+  "review_annotations": 0,
+  "optical_target_mm": 1.4,
+  "hold_frames": 36,
+  "hold_per_view_range_mm": {
+    "left_wrist": [
+      1.3854595979275146,
+      1.4070593658717616
+    ],
+    "global": [
+      1.3708858683009824,
+      1.3972921545461334
+    ],
+    "right_wrist": [
+      1.367343145054157,
+      1.3889377286038802
+    ]
+  },
+  "hold_max_intercamera_difference_mm": 0.030952588438164404,
+  "max_observed_gold_axial_motion_mm": 0.022493453767048116,
+  "feed_peak_wrist_force_delta_N": {
+    "left_wrist": 0.0,
+    "right_wrist": 0.0
+  },
+  "finger_bilateral_contact_fraction_from_pick_check": {
+    "left": 1.0,
+    "right": 1.0
+  },
+  "phases_start_seconds": {
+    "Table observation": 0.0,
+    "Parallel approach": 0.4,
+    "Parallel descent": 3.067,
+    "Enter both grooves": 4.567,
+    "Independent wrist alignment": 5.533,
+    "Parallel clamp": 6.167,
+    "Grips settling": 7.2,
+    "Parallel lift": 7.6,
+    "Check both grasps": 10.9,
+    "Raise both arms": 11.167,
+    "Separate both arms": 14.033,
+    "Transfer both arms": 15.8,
+    "Turn both horizontal": 18.5,
+    "Face parts": 48.2,
+    "Optical sampling": 50.767,
+    "Approach observed gap": 50.9,
+    "Visual centering": 52.9,
+    "Force baseline": 56.3,
+    "Optical feed check": 56.7,
+    "Horizontal insertion": 56.867,
+    "Hold insertion": 87.9
+  },
+  "measured_sync": {
+    "Parallel descent": {
+      "left_moving_frames": 35,
+      "right_moving_frames": 35,
+      "concurrently_moving_frames": 35,
+      "shared_seconds": 1.167,
+      "shared_fraction_of_shorter_motion": 1.0
+    },
+    "Parallel clamp": {
+      "left_moving_frames": 14,
+      "right_moving_frames": 12,
+      "concurrently_moving_frames": 12,
+      "shared_seconds": 0.4,
+      "shared_fraction_of_shorter_motion": 1.0
+    },
+    "Parallel lift": {
+      "left_moving_frames": 62,
+      "right_moving_frames": 62,
+      "concurrently_moving_frames": 62,
+      "shared_seconds": 2.067,
+      "shared_fraction_of_shorter_motion": 1.0
+    },
+    "Turn both horizontal": {
+      "left_moving_frames": 740,
+      "right_moving_frames": 740,
+      "concurrently_moving_frames": 740,
+      "shared_seconds": 24.667,
+      "shared_fraction_of_shorter_motion": 1.0
+    }
+  },
+  "independent_right_wrist_depth_range_mm": [
+    1.3711355217891872,
+    1.3881635963992498
+  ]
+}

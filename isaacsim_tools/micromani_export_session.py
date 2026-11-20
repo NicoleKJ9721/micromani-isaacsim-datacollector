@@ -41,12 +41,33 @@ def read_episode(root, episode, metadata, contract):
     return folder,rows
 
 
+def validate_export_paths(root, output, overwrite):
+    if output == root or output.is_relative_to(root) or root.is_relative_to(output):
+        raise ValueError('raw session and output must be separate')
+    if output.exists() and not overwrite:
+        raise FileExistsError(output)
+
+
+def publish_export(staging, output, overwrite):
+    if not output.exists():
+        staging.rename(output)
+        return None
+    if not overwrite:
+        raise FileExistsError(output)
+    backup = output.with_name(output.name + '.backup-' + uuid.uuid4().hex)
+    output.rename(backup)
+    try:
+        staging.rename(output)
+    except OSError:
+        backup.rename(output)
+        raise
+    return str(backup)
+
+
 def export_session(root, output, repo_id, *, image_dtype='image', overwrite=False):
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
     root=Path(root).resolve(); output=Path(output).resolve()
-    if output==root or output.is_relative_to(root) or root.is_relative_to(output):
-        raise ValueError('raw session and output must be separate')
-    if output.exists() and not overwrite: raise FileExistsError(output)
+    validate_export_paths(root, output, overwrite)
     metadata=json.loads((root/'session.json').read_text())
     if metadata.get('schema_version')!='micromani_raw_v2': raise ValueError('unsupported session')
     contract=SimContract.from_metadata(metadata['dataContract'])
@@ -107,14 +128,9 @@ def export_session(root, output, repo_id, *, image_dtype='image', overwrite=Fals
                     if tuple(sample[key].shape)!=(3,480,640): raise RuntimeError('reloaded image shape mismatch')
         report={'frames':expected,'episodes':len(episodes),'reload_verified':True,'source':'isaac_sim'}
         (staging/'micromani_validation.json').write_text(json.dumps(report,indent=2))
-        if output.exists():
-            backup=output.with_name(output.name+'.backup-'+uuid.uuid4().hex)
-            output.rename(backup)
-            try: staging.rename(output)
-            except Exception:
-                backup.rename(output); raise
-            report['previous_output_backup']=str(backup)
-        else: staging.rename(output)
+        backup = publish_export(staging, output, overwrite)
+        if backup is not None:
+            report['previous_output_backup'] = backup
         return report
     except Exception:
         if dataset is not None:

@@ -150,7 +150,7 @@
       lower="0"
       upper="0.075"
       effort="0"
-      velocity="0" />
+      velocity="0.03" />
   </joint>
   <link
     name="link2_left">
@@ -208,7 +208,7 @@
       lower="0"
       upper="0.05"
       effort="0"
-      velocity="0" />
+      velocity="0.03" />
   </joint>
   <link
     name="link3_left">
@@ -266,7 +266,7 @@
       lower="0"
       upper="0.075"
       effort="0"
-      velocity="0" />
+      velocity="0.03" />
   </joint>
   <link
     name="link4_left">
@@ -324,7 +324,7 @@
       lower="-3.1416"
       upper="3.1416"
       effort="0"
-      velocity="0" />
+      velocity="0.1" />
   </joint>
   <link
     name="link5_left">
@@ -382,7 +382,7 @@
       lower="-0.1396"
       upper="0.1396"
       effort="0"
-      velocity="0" />
+      velocity="0.1" />
   </joint>
   <link
     name="link6_left">
@@ -440,7 +440,7 @@
       lower="-3.1416"
       upper="3.1416"
       effort="0"
-      velocity="0" />
+      velocity="0.1" />
   </joint>
   <link
     name="link_finger1_left">
@@ -496,9 +496,9 @@
       xyz="0 -1 0" />
     <limit
       lower="0"
-      upper="0.01"
+      upper="0.013"
       effort="0"
-      velocity="0" />
+      velocity="0.052" />
   </joint>
   <link
     name="link_finger2_left">
@@ -554,9 +554,9 @@
       xyz="0 1 0" />
     <limit
       lower="0"
-      upper="0.01"
+      upper="0.013"
       effort="0"
-      velocity="0" />
+      velocity="0.052" />
   </joint>
   <link
     name="link0_right">
@@ -667,7 +667,7 @@
       lower="0"
       upper="0.075"
       effort="0"
-      velocity="0" />
+      velocity="0.03" />
   </joint>
   <link
     name="link2_right">
@@ -725,7 +725,7 @@
       lower="0"
       upper="0.05"
       effort="0"
-      velocity="0" />
+      velocity="0.03" />
   </joint>
   <link
     name="link3_right">
@@ -783,7 +783,7 @@
       lower="0"
       upper="0.075"
       effort="0"
-      velocity="0" />
+      velocity="0.03" />
   </joint>
   <link
     name="link4_right">
@@ -841,7 +841,7 @@
       lower="-3.1416"
       upper="3.1416"
       effort="0"
-      velocity="0" />
+      velocity="0.1" />
   </joint>
   <link
     name="link5_right">
@@ -899,7 +899,7 @@
       lower="-0.1396"
       upper="0.1396"
       effort="0"
-      velocity="0" />
+      velocity="0.1" />
   </joint>
   <link
     name="link6_right">
@@ -957,7 +957,7 @@
       lower="-3.1416"
       upper="3.1416"
       effort="0"
-      velocity="0" />
+      velocity="0.1" />
   </joint>
   <link
     name="link_finger1_right">
@@ -1013,9 +1013,9 @@
       xyz="0 1 0" />
     <limit
       lower="0"
-      upper="0.01"
+      upper="0.013"
       effort="0"
-      velocity="0" />
+      velocity="0.052" />
   </joint>
   <link
     name="link_finger2_right">
@@ -1071,8 +1071,8 @@
       xyz="0 -1 0" />
     <limit
       lower="0"
-      upper="0.01"
+      upper="0.013"
       effort="0"
-      velocity="0" />
+      velocity="0.052" />
   </joint>
 </robot>

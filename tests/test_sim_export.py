@@ -66,3 +66,85 @@ class ReplayTests(unittest.TestCase):
         q=[JOINT_LIMITS[n][1] for n in CONTROL_ORDER]
         decoded=c.to_model(np.asarray(c.to_dataset(q),dtype=np.float32))
         np.testing.assert_allclose(decoded,q,atol=1e-7)
+
+    def test_replay_rejects_invalid_speed_before_connecting(self):
+        from unittest.mock import patch
+        from micromani_replay_lerobot import parse_args
+        for speed in ('0', '-1', 'nan', 'inf'):
+            with patch.object(sys, 'argv', ['replay', '--dataset-root', '/unused', '--speed', speed]):
+                with self.assertRaises(SystemExit):
+                    parse_args()
+
+    def test_rejected_ack_reports_failure_to_caller(self):
+        from contextlib import redirect_stdout
+        from unittest.mock import MagicMock, patch
+        from micromani_replay_lerobot import main
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            (root/'meta').mkdir()
+            (root/'meta/info.json').write_text('{}')
+            dataset = MagicMock(fps=30)
+            dataset.__len__.return_value = 1
+            dataset.__getitem__.return_value = {'action': [0.]*14}
+            conn = MagicMock()
+            conn.__enter__.return_value.makefile.return_value.readline.return_value = b'{"ok":false,"error":"rejected"}\n'
+            args = ['replay', '--dataset-root', tmp, '--allow-legacy-model-si', '--report', str(root/'report.json')]
+            with patch.object(sys, 'argv', args), patch('socket.create_connection', return_value=conn), \
+                    patch('lerobot.datasets.lerobot_dataset.LeRobotDataset', return_value=dataset), redirect_stdout(io.StringIO()):
+                self.assertEqual(main(), 1)
+            self.assertTrue(json.loads((root/'report.json').read_text())['errors'])
+
+class LegacyExportTests(unittest.TestCase):
+    def setUp(self):
+        self.temp = tempfile.TemporaryDirectory()
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name) / 'raw'
+        folder = self.root / 'episode'
+        folder.mkdir(parents=True)
+        Image.new('RGB', (640, 480)).save(folder / 'camera.png')
+        self.row = dict(frame_index=0, timestamp=0, observation_state=[0.]*14, action=[0.]*14,
+                        observation_force_torque=[0.]*12, images=dict.fromkeys(CAMERA_KEYS, 'camera.png'))
+        (folder/'frames.jsonl').write_text(json.dumps(self.row)+'\n')
+        (self.root/'manifest.json').write_text(json.dumps(dict(fps=30, frames=1, episode_dir='episode')))
+
+    def convert(self, output):
+        from unittest.mock import patch
+        from micromani_convert_to_lerobot import convert
+        with patch.object(sys, 'argv', ['convert', '--raw-session', str(self.root),
+                                        '--output-root', str(output), '--overwrite']):
+            return convert()
+
+    def test_overlapping_paths_leave_raw_recording_intact(self):
+        for output in (self.root/'export', self.root, self.root.parent):
+            with self.assertRaisesRegex(ValueError, 'separate'):
+                self.convert(output)
+            self.assertTrue((self.root/'episode/frames.jsonl').exists())
+
+    def test_failed_overwrite_preserves_previous_export(self):
+        from unittest.mock import patch
+        output = self.root.parent/'dataset'
+        output.mkdir()
+        marker = output/'previous'
+        marker.write_text('existing dataset')
+        with patch('lerobot.datasets.lerobot_dataset.LeRobotDataset.create', side_effect=RuntimeError('test failure')):
+            with self.assertRaisesRegex(RuntimeError, 'test failure'):
+                self.convert(output)
+        self.assertEqual(marker.read_text(), 'existing dataset')
+
+    def test_overwrite_publishes_reloaded_dataset_and_final_sidecar_paths(self):
+        output = self.root.parent/'dataset'
+        output.mkdir()
+        result = self.convert(output)
+        self.assertEqual(result['num_frames'], 1)
+        self.assertEqual(Path(result['dataset_root']), output)
+        for key in ('jsonl','csv','metadata'):
+            path = Path(result['force_torque_sidecars'][key])
+            self.assertTrue(path.is_relative_to(output) and path.is_file())
+
+    def test_mixed_legacy_force_availability_cannot_drop_whole_feature(self):
+        from micromani_convert_to_lerobot import raw_session_has_force_torque
+        recorded = {'observation_force_torque': [0.]*12}
+        self.assertTrue(raw_session_has_force_torque([recorded]))
+        self.assertFalse(raw_session_has_force_torque([{}]))
+        with self.assertRaisesRegex(ValueError, 'mixed'):
+            raw_session_has_force_torque([recorded, {}])

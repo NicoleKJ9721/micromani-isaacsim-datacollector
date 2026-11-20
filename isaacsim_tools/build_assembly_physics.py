@@ -122,6 +122,8 @@ def main():
         attr(p,'physxScene:enableGPUDynamics',Sdf.ValueTypeNames.Bool,True)
         attr(p,'physxScene:broadphaseType',Sdf.ValueTypeNames.Token,'GPU')
     s.GetRootLayer().customLayerData={'assemblyPhysics':{'left_gripper_drive_limit_n':cfg['gripper_drive_limits_n']['left'],'right_gripper_drive_limit_n':cfg['gripper_drive_limits_n']['right'],'physics_hz':960}}
+    from configure_range import configure_range
+    configure_range(s)
     from micromani_surface_finish import apply_surface_finish
     apply_surface_finish(s)
     s.GetRootLayer().Save()

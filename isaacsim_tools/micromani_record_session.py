@@ -54,9 +54,10 @@ def synchronize_cameras(world, cameras, max_renders=12):
     """Wait for this physics step's images without advancing physics or retiming frames."""
     target=float(world.current_time)
     for attempt in range(max_renders+1):
-        stamps={name:camera_sample(camera)[1] for name,camera in cameras.items()}
+        samples = {name: camera_sample(camera) for name, camera in cameras.items()}
+        stamps = {name: stamp for name, (_, stamp) in samples.items()}
         if all(abs(stamp-target)<1e-6 for stamp in stamps.values()):
-            return
+            return samples
         if attempt<max_renders:
             world.render()
     raise ValueError(f'camera synchronization timeout: physics={target}, cameras={stamps}')
@@ -88,7 +89,7 @@ def main():
         from isaacsim.core.prims import Articulation
         from isaacsim.sensors.camera import Camera
         from micromani_lerobot_schema import ARTICULATION_ROOT,CAMERA_SPECS,DEFAULT_HOME_ACTION
-        from micromani_collect_isaac import get_dof_names,get_control_state,read_force_torque,apply_control_action,as_uint8_rgb
+        from micromani_collect_isaac import get_dof_names,get_control_state,read_force_torque,apply_control_action
         if omni.usd.get_context().open_stage(str(stage)) is False: raise RuntimeError('cannot open stage')
         for _ in range(60): app.update()
         if not args.headless:
@@ -114,8 +115,11 @@ def main():
             action=validate_action([initial[k] for k in CONTROL_ORDER])
         from micromani_motion import JointMotion,drive_targets
         # One initialization reset; every subsequent movement uses physical drives.
+        from micromani_clearance import PlatformClearance
+        clearance = PlatformClearance.from_stage(omni.usd.get_context().get_stage())
+        clearance.check(action, action)
         apply_control_action(robot,indices,action)
-        motion=JointMotion(action)
+        motion=JointMotion(action, clearance)
         current_physics_hz=args.physics_hz
         if args.free_motion_physics_hz:
             from micromani_robot_calibration import frames as robot_frames, meshes as robot_meshes
@@ -150,15 +154,13 @@ def main():
         if not robot.is_physics_handle_valid(): raise RuntimeError('invalid articulation physics handle')
         # 先预检相机，不通过补帧或重试步进来伪造同帧同步。
         def capture():
-            synchronize_cameras(world,cameras)
-            images={}; timestamps={}; frame_ids={}
-            for name,camera in cameras.items():
-                rgb,stamp=camera_sample(camera)
-                frame_ids[name]=stamp
+            samples = synchronize_cameras(world, cameras)
+            images={}; timestamps={}
+            for name, (rgb, stamp) in samples.items():
                 buf=io.BytesIO(); Image.fromarray(rgb).save(buf,format='PNG')
                 images[name]=buf.getvalue(); timestamps[name]=stamp
-            return images,timestamps,frame_ids
-        _,camera_times,last_ids=capture()
+            return images,timestamps
+        synchronize_cameras(world, cameras)
         if args.camera_preview_port or args.api_port:
             from micromani_camera_preview import CameraPreview
             preview=CameraPreview(args.camera_preview_port)
@@ -180,8 +182,9 @@ def main():
         def publish_sensors():
             if api:
                 ft,_=read_force_torque(robot,indices,'HKVL-36A')
-                api.publish(sim_time=world.current_time,state=get_control_state(robot,names),
-                            action=action,force_torque=ft,grip=read_grip_sensors(grip_sensors),motion={**motion.snapshot(get_control_state(robot,names)),"command_id":active_command_id})
+                state = get_control_state(robot,names)
+                api.publish(sim_time=world.current_time,state=state,
+                            action=action,force_torque=ft,grip=read_grip_sensors(grip_sensors),motion={**motion.snapshot(state),"command_id":active_command_id})
         def poll_control(action,action_time,source):
             nonlocal active_command_id
             sim_time=float(world.current_time)
@@ -243,11 +246,7 @@ def main():
             if not world.is_playing():
                 app.update(); time.sleep(.01); continue
             if session.active and session.active['status']=='recording':
-                images,timestamps,ids=capture()
-                if any(ids[n]<=last_ids[n] for n in ids):
-                    # 首帧允许使用预检的当前图像，之后必须是新渲染帧。
-                    if session.frame_count: raise ValueError('camera frame did not advance')
-                last_ids=ids
+                images,timestamps=capture()
                 _,force=read_force_torque(robot,indices,'HKVL-36A')
                 grip = read_grip_sensors(grip_sensors)
                 state_before_action=get_control_state(robot,names)

@@ -1,0 +1,83 @@
+#usda 1.0
+(
+    upAxis = "Z"
+    subLayers = [
+        @../assembly_physics/micromani_assembly.usda@
+    ]
+)
+
+over "World"
+{
+    over "OperationTable" (
+        customData = {
+            string mount = "User approved new episode: Y=-90 mm, fixed to breadboard"
+        }
+    )
+    {
+        matrix4d xformOp:transform = ( (1, 0, 0, 0), (0, 1, 0, 0), (0, 0, 1, 0), (0, -0.09, 0.009999999776482582, 1) )
+    }
+
+    over "TableParts"
+    {
+        over "gold_cavity_1" (
+            customData = {
+                string initialization = "User-approved new episode; dynamic after startup; no execution pose resets"
+            }
+        )
+        {
+            double3 xformOp:translate = (-0.012788055428034625, -0.08339815610289512, 0.20089154143966734)
+        }
+
+        over "gold_cavity_2" (
+            customData = {
+                string initialization = "User-approved new episode; dynamic after startup; no execution pose resets"
+            }
+        )
+        {
+            double3 xformOp:translate = (0.008846517920728363, -0.10318032983925002, 0.20089154143966734)
+        }
+
+        over "gold_cavity_3" (
+            customData = {
+                string initialization = "User-approved new episode; dynamic after startup; no execution pose resets"
+            }
+        )
+        {
+            double3 xformOp:translate = (0.004406887978212912, -0.08009449723037616, 0.20089154143966734)
+        }
+
+        over "sleeve_1" (
+            customData = {
+                string initialization = "User-approved new episode; dynamic after startup; no execution pose resets"
+            }
+        )
+        {
+            double3 xformOp:translate = (-0.006310136076500978, -0.09925113622355394, 0.1999000000130385)
+        }
+
+        over "sleeve_2" (
+            customData = {
+                string initialization = "User-approved new episode; dynamic after startup; no execution pose resets"
+            }
+        )
+        {
+            double3 xformOp:translate = (0.017108670160838568, -0.08183889043950048, 0.1999000000130385)
+        }
+
+        over "sleeve_3" (
+            customData = {
+                string initialization = "User-approved new episode; dynamic after startup; no execution pose resets"
+            }
+        )
+        {
+            double3 xformOp:translate = (0.017263063820636058, -0.09725609854698589, 0.1999000000130385)
+        }
+    }
+
+    over "global_camera"
+    {
+        matrix4d xformOp:transform:vertical_layout = ( (0.8944271575795097, 0.4472136623407639, 9.900681718910675e-9, 0), (-0.3112043608107504, 0.6224085894404119, 0.7181639044140057, 0), (0.3211727036916604, -0.6423453027823572, 0.6958739874408517, 0), (0.06000003218650818, -0.27765945851802826, 0.4452306032180786, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform:vertical_layout"]
+    }
+}
+

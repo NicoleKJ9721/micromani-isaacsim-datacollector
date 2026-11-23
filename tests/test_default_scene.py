@@ -22,3 +22,17 @@ class DefaultSceneTests(unittest.TestCase):
 
     def test_explicit_stage_has_priority(self):
         self.assertEqual(self.resolve_scene('/tmp/fixture.usda'), '/tmp/fixture.usda')
+
+    def test_published_scene_resolves_from_checkout(self):
+        try:
+            from pxr import UsdUtils
+        except ImportError:
+            self.skipTest('requires the OpenUSD Python bindings')
+        layers, assets, missing = UsdUtils.ComputeAllDependencies(self.resolve_scene())
+        # OmniPBR is supplied by Isaac Sim and may be outside standalone USD's search path.
+        self.assertEqual(set(missing) - {'OmniPBR.mdl'}, set())
+        for layer in layers:
+            self.assertTrue(Path(layer.realPath).is_relative_to(ROOT), layer.identifier)
+        for asset in map(Path, assets):
+            if asset.name != 'OmniPBR.mdl':
+                self.assertTrue(asset.is_relative_to(ROOT) and asset.is_file(), str(asset))

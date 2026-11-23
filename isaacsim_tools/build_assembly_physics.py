@@ -19,7 +19,10 @@ def contact(p,offset=2e-6):
 def main():
     OUT.mkdir(parents=True,exist_ok=True)
     s=Usd.Stage.CreateNew(str(OUT/'micromani_assembly.usda'))
-    s.GetRootLayer().subLayerPaths=['../table_parts_20261109/micromani_equipped.usda']
+    base=Path('../table_parts_20261109/micromani_equipped.usda')
+    if not (OUT/base).is_file():
+        base=base.with_suffix('.usdc')
+    s.GetRootLayer().subLayerPaths=[str(base)]
     UsdGeom.SetStageMetersPerUnit(s,1.); UsdGeom.SetStageUpAxis(s,UsdGeom.Tokens.z)
     cfg=json.loads((ROOT/'config/assembly_contact.json').read_text())
     report={'contact_config':cfg,'assumptions':'Density, friction and drive limits are simulation estimates, not hardware calibration.',

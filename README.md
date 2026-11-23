@@ -6,6 +6,26 @@
 
 This repository contains the MicroMani bimanual micromanipulator URDF assets, Isaac Sim setup scripts, a lightweight Isaac Sim extension, and a LeRobot-compatible virtual operation data collection pipeline.
 
+## 打开最新场景
+
+当前默认场景是 [WLT-000 物料台与 33 个零件](outputs/wlt_tray_20261123/layout.usda)。上方视频展示的是上一版物料台的双臂插装过程。
+
+1. 下载完整仓库。可以解压 GitHub 的 **Code → Download ZIP**，也可以运行以下命令。
+
+   ```bash
+   git clone https://github.com/NicoleKJ9721/micromani-isaacsim-datacollector.git
+   cd micromani-isaacsim-datacollector
+   ```
+
+2. 启动 **Isaac Sim 5.1.0**，选择 **File → Open**，打开仓库中的 `outputs/wlt_tray_20261123/layout.usda`。保留仓库目录结构，以便 USD 加载双臂、零件、碰撞网格和材质纹理。
+3. 场景加载后，可在 **Stage** 面板展开 `/World/OperationTable` 查看物料台，展开 `/World/TableParts` 查看金腔、套筒、方轴、方孔块和诊断环。[槽位与尺寸说明](docs/WLT_TRAY_SCENE.md)
+
+在 Linux 上也可以从仓库根目录直接启动。以下命令假设 Isaac Sim 安装在 `~/isaacsim-5.1.0`，其他安装位置请替换脚本路径。
+
+```bash
+"$HOME/isaacsim-5.1.0/isaac-sim.sh" --exec "$PWD/scripts/open_default_stage.py"
+```
+
 ## What Is Included
 
 - URDF and mesh assets for the bimanual micromanipulator.

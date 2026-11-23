@@ -13,7 +13,9 @@ try:
  from isaacsim.core.api import World
  from isaacsim.core.prims import RigidPrim
  from pathlib import Path
- src=Usd.Stage.Open(str(ROOT / 'outputs/assembly_physics/micromani_assembly.usda'))
+ sys.path.insert(0, str(ROOT/'isaacsim_tools'))
+ from micromani_lerobot_schema import STAGE_PATH
+ src=Usd.Stage.Open(STAGE_PATH)
  # Flatten reference shapes + physical settings, then retain only a single pair.
  flat=src.Flatten(); stage=Usd.Stage.Open(flat)
  for p in list(stage.GetPseudoRoot().GetChildren()):

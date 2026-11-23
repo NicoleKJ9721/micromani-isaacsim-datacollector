@@ -86,4 +86,4 @@ scripts/run_local_checks.sh
 
 ## 动态装配场景
 
-默认启动器使用 `outputs/assembly_physics/micromani_assembly.usda`。六个动态零件、TPU夹指摩擦、专用SDF碰撞和连续关节目标轨迹已接入。物理960Hz、传感器30Hz均按仿真时间计；不保证实时30FPS。参数与物理QA边界见 [docs/ASSEMBLY_PHYSICS.md](docs/ASSEMBLY_PHYSICS.md)。材料参数待实测标定，粗抓取保持不等于精密装配验收。
+默认启动器使用 [WLT 定型物料台](docs/WLT_TRAY_SCENE.md)（`outputs/wlt_tray_20261123/layout.usda`）。33 个动态零件、TPU夹指摩擦、专用SDF碰撞和连续关节目标轨迹已接入。物理960Hz、传感器30Hz均按仿真时间计；不保证实时30FPS。参数与物理QA边界见 [docs/ASSEMBLY_PHYSICS.md](docs/ASSEMBLY_PHYSICS.md)。材料参数待实测标定，粗抓取保持不等于精密装配验收。

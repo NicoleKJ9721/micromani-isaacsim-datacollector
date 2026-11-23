@@ -11,14 +11,14 @@ try:
     import omni.usd
     from isaacsim.core.api import World
     from isaacsim.core.prims import Articulation
-    from micromani_lerobot_schema import ARTICULATION_ROOT, DEFAULT_HOME_ACTION, GRIPPER_MAP
+    from micromani_lerobot_schema import STAGE_PATH, ARTICULATION_ROOT, DEFAULT_HOME_ACTION, GRIPPER_MAP
     from micromani_motion import JointMotion, drive_targets
     from micromani_clearance import PlatformClearance
     from micromani_grip_sensing import create_finger_sensors, read_grip_sensors
     from micromani_collect_isaac import get_dof_names, apply_control_action, get_control_state
 
     ctx = omni.usd.get_context()
-    stage = Path(os.environ.get('STAGE', 'outputs/assembly_physics/micromani_assembly.usda')).resolve()
+    stage = Path(os.environ.get('STAGE', STAGE_PATH)).resolve()
     assert ctx.open_stage(str(stage)) is not False
     for _ in range(30):
         app.update()

@@ -44,7 +44,7 @@ for f in src.glob('*.py'):
     text=f.read_text();assert '/World/TableParts' not in text
     tree=ast.parse(text);assert not any(isinstance(k,ast.Call) and isinstance(k.func,ast.Attribute) and k.func.attr in bad for k in ast.walk(tree)),f.name
 out=dict(frames=len(raw),seconds=len(raw)/30,fps=30,images=opts,distinct_encoded_images=unique,optical_depth_range_mm=[min(hold)*1000,max(hold)*1000],
-        source='three native simulated RGB streams, simulated wrist joint-reaction wrenches and finger contact forces',table_scene='outputs/sync_supply/layout.usda',simulator_object_poses_read=False,
+        source='three native simulated RGB streams, simulated wrist joint-reaction wrenches and finger contact forces',table_scene=done.get('table_scene', 'outputs/sync_supply/layout.usda'),simulator_object_poses_read=False,
         test='stable visual relative travel and persistent finger contacts',review_annotations=len(list(p.glob('review_*/pixels.json'))))
 stable=[r for r in vision if r['phase']=='hold']
 assert len(stable)==len([r for r in raw if r['phase']=='Hold insertion'])

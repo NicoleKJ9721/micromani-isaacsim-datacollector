@@ -2,7 +2,10 @@
 from pathlib import Path
 from pxr import Usd, UsdGeom
 
-scene = Path(__file__).resolve().parents[2] / 'outputs/assembly_vertical/micromani_assembly.usda'
+import sys
+sys.path.insert(0, str(Path(__file__).resolve().parents[2] / 'isaacsim_tools'))
+from micromani_lerobot_schema import STAGE_PATH
+scene = Path(STAGE_PATH)
 def check(stage):
     for side in ('left', 'right'):
         arm = '/micromanipulator/link6_' + side

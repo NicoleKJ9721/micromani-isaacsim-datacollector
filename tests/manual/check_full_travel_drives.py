@@ -12,10 +12,10 @@ try:
  from isaacsim.core.api import World
  from isaacsim.core.prims import Articulation
  from micromani_clearance import PlatformClearance
- from micromani_lerobot_schema import CONTROL_ORDER,JOINT_LIMITS,DEFAULT_HOME_ACTION,ARTICULATION_ROOT,GRIPPER_MAP
+ from micromani_lerobot_schema import STAGE_PATH, CONTROL_ORDER,JOINT_LIMITS,DEFAULT_HOME_ACTION,ARTICULATION_ROOT,GRIPPER_MAP
  from micromani_collect_isaac import get_dof_names,get_control_state,apply_control_action
  from micromani_motion import JointMotion,drive_targets
- out=Path(os.environ.get('OUT','outputs/full_range_drives')).resolve();base=Path(os.environ.get('STAGE', ROOT/'outputs/assembly_physics/micromani_assembly.usda')).resolve()
+ out=Path(os.environ.get('OUT','outputs/full_range_drives')).resolve();base=Path(os.environ.get('STAGE', STAGE_PATH)).resolve()
  out.mkdir(parents=True,exist_ok=True)
  assert omni.usd.get_context().open_stage(str(base)) is not False
  for _ in range(30):app.update()

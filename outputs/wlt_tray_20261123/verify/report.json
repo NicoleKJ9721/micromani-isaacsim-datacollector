@@ -1,0 +1,238 @@
+{
+  "stage": "outputs/wlt_tray_20261123/layout.usda",
+  "tray_children": [
+    "Looks",
+    "WLT_001_tray_plate",
+    "WLT_002_side_left",
+    "WLT_002_side_right",
+    "WLT_003_back_plate",
+    "WLT_004_base_plate"
+  ],
+  "tray_world_bounds_m": [
+    [
+      -0.07999999821186066,
+      -0.1529999986588955,
+      0.01
+    ],
+    [
+      0.07999999821186066,
+      -0.03300000134110451,
+      0.19799999356269837
+    ]
+  ],
+  "home_clearance": "ok",
+  "drop_test_1s": {
+    "parts": 33,
+    "max_dxy_um": 28.43297455301354,
+    "min_dz_um": -9.98377799987793,
+    "max_dz_um": 0.2682209014892578,
+    "max_tilt_deg": 0.13848364443185,
+    "rows": [
+      {
+        "prim": "/World/TableParts/gold_cavity_1",
+        "dxy_um": 6.06886835574527,
+        "dz_um": -1.9818544387817383,
+        "tilt_deg": 0.13848364443185
+      },
+      {
+        "prim": "/World/TableParts/gold_cavity_2",
+        "dxy_um": 0.03725290298461914,
+        "dz_um": -0.08940696716308594,
+        "tilt_deg": 0.00037679962900425974
+      },
+      {
+        "prim": "/World/TableParts/gold_cavity_3",
+        "dxy_um": 0.05175338681582289,
+        "dz_um": -0.14901161193847656,
+        "tilt_deg": 0.0006005604287482814
+      },
+      {
+        "prim": "/World/TableParts/sleeve_1",
+        "dxy_um": 3.4089663159742,
+        "dz_um": -0.11920928955078125,
+        "tilt_deg": 0.001527639174957265
+      },
+      {
+        "prim": "/World/TableParts/sleeve_2",
+        "dxy_um": 17.267421052329073,
+        "dz_um": -0.11920928955078125,
+        "tilt_deg": 0.0009484771985311377
+      },
+      {
+        "prim": "/World/TableParts/sleeve_3",
+        "dxy_um": 28.43297455301354,
+        "dz_um": -0.11920928955078125,
+        "tilt_deg": 0.0010200215660451707
+      },
+      {
+        "prim": "/World/TableParts/gold_L1_1",
+        "dxy_um": 11.657230997803502,
+        "dz_um": -0.22351741790771484,
+        "tilt_deg": 0.019669180380071663
+      },
+      {
+        "prim": "/World/TableParts/gold_L1_2",
+        "dxy_um": 0.037990655851310375,
+        "dz_um": -0.19371509552001953,
+        "tilt_deg": 0.03956467951641625
+      },
+      {
+        "prim": "/World/TableParts/gold_L1_3",
+        "dxy_um": 1.2390832985534626,
+        "dz_um": -0.25331974029541016,
+        "tilt_deg": 0.0
+      },
+      {
+        "prim": "/World/TableParts/gold_L3_1",
+        "dxy_um": 0.328861065476438,
+        "dz_um": -2.60770320892334,
+        "tilt_deg": 0.09691325130838342
+      },
+      {
+        "prim": "/World/TableParts/gold_L3_2",
+        "dxy_um": 0.04012260442327338,
+        "dz_um": -0.6109476089477539,
+        "tilt_deg": 0.05595217766637922
+      },
+      {
+        "prim": "/World/TableParts/gold_L3_3",
+        "dxy_um": 0.005587935447692871,
+        "dz_um": -0.14901161193847656,
+        "tilt_deg": 0.0
+      },
+      {
+        "prim": "/World/TableParts/peg_L1_1",
+        "dxy_um": 16.022442392428882,
+        "dz_um": -0.14901161193847656,
+        "tilt_deg": 0.0006284533802656287
+      },
+      {
+        "prim": "/World/TableParts/peg_L1_2",
+        "dxy_um": 22.861569644932526,
+        "dz_um": 0.25331974029541016,
+        "tilt_deg": 6.423760233983243e-05
+      },
+      {
+        "prim": "/World/TableParts/peg_L1_3",
+        "dxy_um": 2.7318343967982948,
+        "dz_um": 0.2682209014892578,
+        "tilt_deg": 7.778248095798993e-06
+      },
+      {
+        "prim": "/World/TableParts/peg_L2_1",
+        "dxy_um": 5.44333625977234,
+        "dz_um": -0.16391277313232422,
+        "tilt_deg": 0.0
+      },
+      {
+        "prim": "/World/TableParts/peg_L2_2",
+        "dxy_um": 4.3617613599574865,
+        "dz_um": -0.14901161193847656,
+        "tilt_deg": 0.0
+      },
+      {
+        "prim": "/World/TableParts/peg_L2_3",
+        "dxy_um": 4.806411352073321,
+        "dz_um": -0.19371509552001953,
+        "tilt_deg": 0.0
+      },
+      {
+        "prim": "/World/TableParts/peg_L3_1",
+        "dxy_um": 0.8005149587987674,
+        "dz_um": -0.14901161193847656,
+        "tilt_deg": 0.0
+      },
+      {
+        "prim": "/World/TableParts/peg_L3_2",
+        "dxy_um": 1.7387261202031987,
+        "dz_um": -0.16391277313232422,
+        "tilt_deg": 0.0
+      },
+      {
+        "prim": "/World/TableParts/peg_L3_3",
+        "dxy_um": 0.009313225746154785,
+        "dz_um": -9.98377799987793,
+        "tilt_deg": 0.0
+      },
+      {
+        "prim": "/World/TableParts/ring_L1_1",
+        "dxy_um": 0.007679882693323606,
+        "dz_um": -0.11920928955078125,
+        "tilt_deg": 0.00012399133356273996
+      },
+      {
+        "prim": "/World/TableParts/ring_L1_2",
+        "dxy_um": 0.005587935447692871,
+        "dz_um": -0.1043081283569336,
+        "tilt_deg": 0.00021936666742408545
+      },
+      {
+        "prim": "/World/TableParts/ring_L1_3",
+        "dxy_um": 0.003725290298461914,
+        "dz_um": -0.11920928955078125,
+        "tilt_deg": 8.380039508052644e-05
+      },
+      {
+        "prim": "/World/TableParts/ring_L2_1",
+        "dxy_um": 0.014901161193847656,
+        "dz_um": -0.1341104507446289,
+        "tilt_deg": 0.00019957678055615845
+      },
+      {
+        "prim": "/World/TableParts/ring_L2_2",
+        "dxy_um": 0.01862645149230957,
+        "dz_um": -0.1043081283569336,
+        "tilt_deg": 0.0006054218430619894
+      },
+      {
+        "prim": "/World/TableParts/ring_L2_3",
+        "dxy_um": 0.008330002343281321,
+        "dz_um": -0.11920928955078125,
+        "tilt_deg": 0.00017664657207594245
+      },
+      {
+        "prim": "/World/TableParts/ring_L3_1",
+        "dxy_um": 0.010536712127723509,
+        "dz_um": -0.11920928955078125,
+        "tilt_deg": 3.2745308134428406e-05
+      },
+      {
+        "prim": "/World/TableParts/ring_L3_2",
+        "dxy_um": 10.192015729569118,
+        "dz_um": -0.1341104507446289,
+        "tilt_deg": 0.00022342132392655335
+      },
+      {
+        "prim": "/World/TableParts/ring_L3_3",
+        "dxy_um": 13.686905658846591,
+        "dz_um": -0.1341104507446289,
+        "tilt_deg": 0.00021717088332559137
+      },
+      {
+        "prim": "/World/TableParts/block_1",
+        "dxy_um": 0.007679882693323606,
+        "dz_um": -0.14901161193847656,
+        "tilt_deg": 0.0
+      },
+      {
+        "prim": "/World/TableParts/block_2",
+        "dxy_um": 0.022351741790771484,
+        "dz_um": -0.14901161193847656,
+        "tilt_deg": 0.0
+      },
+      {
+        "prim": "/World/TableParts/block_3",
+        "dxy_um": 0.10516937236110198,
+        "dz_um": -0.1043081283569336,
+        "tilt_deg": 0.0
+      }
+    ]
+  },
+  "images": [
+    "global.png",
+    "left_wrist.png",
+    "overview.png",
+    "right_wrist.png",
+    "top.png"
+  ]
+}

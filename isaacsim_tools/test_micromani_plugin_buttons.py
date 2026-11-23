@@ -12,14 +12,14 @@ from pathlib import Path
 from isaacsim import SimulationApp
 
 
-DEFAULT_STAGE = "/isaac-sim/.local/share/ov/data/micromani/micromanipulator_scene.usd"
+from micromani_lerobot_schema import STAGE_PATH
 DEFAULT_EXTENSION_PATH = "/isaac-sim/.local/share/ov/data/micromani/exts/micromani.data_collector"
 
 
 def main() -> int:
     kit = SimulationApp({"headless": True})
 
-    stage_path = os.environ.get("MICROMANI_STAGE", DEFAULT_STAGE)
+    stage_path = STAGE_PATH
     extension_path = Path(os.environ.get("MICROMANI_EXTENSION_PATH", DEFAULT_EXTENSION_PATH))
     report_path = Path(
         os.environ.get(

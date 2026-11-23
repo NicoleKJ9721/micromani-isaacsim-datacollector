@@ -12,13 +12,14 @@ import threading
 import time
 import traceback
 from pathlib import Path
+from micromani_lerobot_schema import STAGE_PATH
 from micromani_sim_contract import SimContract, validate_action
 from micromani_episode import EpisodeSession
 
 
 def parse_args():
     p=argparse.ArgumentParser(description=__doc__)
-    p.add_argument('--stage',required=True)
+    p.add_argument('--stage', default=STAGE_PATH)
     p.add_argument('--calibration',required=True)
     p.add_argument('--session',required=True)
     p.add_argument('--task',required=True)

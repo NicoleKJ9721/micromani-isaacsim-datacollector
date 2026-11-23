@@ -13,10 +13,10 @@ try:
  from pxr import UsdGeom,UsdPhysics,PhysxSchema
  from isaacsim.core.api import World
  from isaacsim.core.prims import Articulation,RigidPrim
- from micromani_lerobot_schema import ARTICULATION_ROOT,DEFAULT_HOME_ACTION
+ from micromani_lerobot_schema import STAGE_PATH, ARTICULATION_ROOT,DEFAULT_HOME_ACTION
  from micromani_collect_isaac import get_dof_names,get_control_state,apply_control_action
  from micromani_motion import drive_targets,JointMotion
- omni.usd.get_context().open_stage(str(ROOT / 'outputs/assembly_physics/micromani_assembly.usda'))
+ omni.usd.get_context().open_stage(STAGE_PATH)
  for _ in range(5):app.update()
  stage=omni.usd.get_context().get_stage()
  for p in stage.Traverse():

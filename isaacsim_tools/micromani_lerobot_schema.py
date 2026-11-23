@@ -3,11 +3,20 @@
 from __future__ import annotations
 
 import math
+import os
+from pathlib import Path
 from typing import Iterable, Mapping
 
 
 ARTICULATION_ROOT = "/micromanipulator/root_joint"
-STAGE_PATH = "/isaac-sim/.local/share/ov/data/micromani/micromanipulator_scene.usd"
+_TOOLS = Path(__file__).resolve().parent
+if _TOOLS.name == "isaacsim_tools":
+    _ROOT = _TOOLS.parent
+    _DEFAULT_STAGE = _ROOT / (_ROOT / "config/default_stage.txt").read_text().strip()
+else:
+    # The standalone cloud pipeline installs this module beside its imported stage.
+    _DEFAULT_STAGE = _TOOLS / "micromanipulator_scene.usd"
+STAGE_PATH = os.environ.get("MICROMANI_STAGE") or str(_DEFAULT_STAGE)
 
 CONTROL_ORDER = (
     "joint1_left",

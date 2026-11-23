@@ -15,11 +15,11 @@ try:
  from isaacsim.core.prims import Articulation,RigidPrim
  from isaacsim.core.api.objects import FixedCuboid
  sys.path.insert(0,str(ROOT / 'isaacsim_tools'))
- from micromani_lerobot_schema import DEFAULT_HOME_ACTION,ARTICULATION_ROOT
+ from micromani_lerobot_schema import STAGE_PATH, DEFAULT_HOME_ACTION,ARTICULATION_ROOT
  from micromani_collect_isaac import get_dof_names,get_control_state,apply_control_action
  from micromani_motion import JointMotion,drive_targets
  from micromani_grip_sensing import create_finger_sensors,read_grip_sensors
- omni.usd.get_context().open_stage(str(ROOT / 'outputs/assembly_physics/micromani_assembly.usda'))
+ omni.usd.get_context().open_stage(STAGE_PATH)
  stage=omni.usd.get_context().get_stage()
  if 'GRIP_FORCE_LIMIT' in os.environ:
   for p in stage.Traverse():

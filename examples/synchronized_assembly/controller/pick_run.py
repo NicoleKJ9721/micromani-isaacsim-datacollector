@@ -13,15 +13,19 @@ try:
     from isaacsim.core.api import World
     from isaacsim.core.prims import Articulation
     from isaacsim.sensors.camera import Camera
-    from micromani_lerobot_schema import ARTICULATION_ROOT,CAMERA_SPECS,DEFAULT_HOME_ACTION
+    from micromani_lerobot_schema import ARTICULATION_ROOT,CAMERA_SPECS,DEFAULT_HOME_ACTION,STAGE_PATH
     from micromani_collect_isaac import apply_control_action,get_control_state,get_dof_names,read_force_torque
     from micromani_grip_sensing import create_finger_sensors,read_grip_sensors
     from micromani_configure_cameras import camera_matrix
     from micromani_motion import JointMotion,drive_targets
     out=Path(os.environ['OUT']);out.mkdir(parents=True,exist_ok=False)
     ctx=omni.usd.get_context()
-    assert ctx.open_stage(str(root/'outputs/sync_supply/layout.usda'))
+    scene_path=Path(STAGE_PATH).expanduser().resolve()
+    if not ctx.open_stage(str(scene_path)):
+        raise RuntimeError(f'cannot open stage: {scene_path}')
+    scene_id=str(scene_path.relative_to(root)) if scene_path.is_relative_to(root) else str(scene_path)
     stage=ctx.get_stage();stage.SetEditTarget(stage.GetSessionLayer())
+    wlt_tray=bool(stage.GetRootLayer().customLayerData.get('wltTray'))
     world=World(stage_units_in_meters=1.,physics_dt=1/960,rendering_dt=1/30)
     from pxr import UsdPhysics
     for n in (1,2):
@@ -35,7 +39,7 @@ try:
     robot=Articulation(ARTICULATION_ROOT);robot.initialize()
     names=get_dof_names(robot);idx={n:i for i,n in enumerate(names)}
     sys.path.insert(0,str(Path(__file__).resolve().parent))
-    from table_vision import tabletop,fit_wrist_rim
+    from table_vision import tabletop,fit_wrist_rim,wlt_pocket_candidates
     from table_motion import downward_options
     from micromani_clearance import PlatformClearance
     from micromani_robot_calibration import tcp
@@ -100,7 +104,11 @@ try:
         motion=JointMotion(q,clearance);motion.submit(target);motion.duration=max(seconds,motion.duration)
         q=target.copy();hold(phase,int(np.ceil(motion.duration*30))+7)
     def localize():
-        obs={n:tabletop(imgs[n],calib(n),focal[n]) for n in imgs}
+        if wlt_tray:
+            obs={n:wlt_pocket_candidates(tabletop(imgs[n],calib(n),focal[n],
+                                                   table_z=.198,table_y=-.093)) for n in imgs}
+        else:
+            obs={n:tabletop(imgs[n],calib(n),focal[n]) for n in imgs}
         print('VISION', {n:{k:[np.round(x[1][:2]*1000,2).tolist() for x in v] for k,v in d.items()} for n,d in obs.items()},flush=True)
         return obs
     def choose(obs):
@@ -141,7 +149,7 @@ try:
     hold('Table observation',12)
     for n,img in imgs.items():Image.fromarray(img).save(out/(n+'_initial.png'))
     obs=localize();points=refine(choose(obs),obs)
-    if points[0,0]>-.020 or points[1,0]<.020:
+    if not wlt_tray and (points[0,0]>-.020 or points[1,0]<.020):
         raise RuntimeError('outer supply lanes not both visible in global RGB')
     move('Parallel approach',pair(points,[.2104,.2104]),.70)
     obs=localize()
@@ -216,7 +224,7 @@ try:
                 time.sleep(2)
             else:raise
 
-    (out/'completed.json').write_text(json.dumps(dict(frames=i,visual_depth_m=depth,source='three RGB, two wrists and four fingers')))
+    (out/'completed.json').write_text(json.dumps(dict(frames=i,table_scene=scene_id,visual_depth_m=depth,source='three RGB, two wrists and four fingers')))
     stream.close()
 except BaseException:
     import traceback

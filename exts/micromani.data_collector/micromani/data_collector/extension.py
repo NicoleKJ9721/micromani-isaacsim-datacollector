@@ -20,7 +20,6 @@ from omni.kit.menu.utils import MenuItemDescription, add_menu_items, remove_menu
 
 
 EXTENSION_NAME = "MicroMani Data Collector"
-DEFAULT_STAGE = "/isaac-sim/.local/share/ov/data/micromani/micromanipulator_scene.usd"
 DEFAULT_REPO_ID = "micromani/isaac_micro_bimanual_ft"
 
 
@@ -41,7 +40,8 @@ class Extension(omni.ext.IExt):
         self._status_label = None
 
         self._project_root_model = ui.SimpleStringModel(str(self._project_root))
-        self._stage_model = ui.SimpleStringModel(os.environ.get("MICROMANI_STAGE", DEFAULT_STAGE))
+        self._stage_model = ui.SimpleStringModel(os.environ.get("MICROMANI_STAGE") or str(
+            self._project_root / (self._project_root / "config/default_stage.txt").read_text().strip()))
         self._session_model = ui.SimpleStringModel("")
         self._frames_model = ui.SimpleIntModel(6)
         self._fps_model = ui.SimpleIntModel(30)

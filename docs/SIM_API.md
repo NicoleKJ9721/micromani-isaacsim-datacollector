@@ -72,7 +72,7 @@ accepted = sim.set_joints({'joint1_left': 0.002})
 - `motion.status`为moving/settling/reached/contact_or_tracking_error/stopped/idle。夹紧物体导致不能到达更小开口时会出现contact_or_tracking_error，需结合夹指力与图像判断，不能视为抓取成功。
 - `POST /v1/stop`（客户端`stop()`）取消排队命令，并在下个传感器周期保持手臂实测位置，同时保留两侧夹爪已经执行到的驱动指令，以免用实测位置覆盖目标而卸掉夹持预紧；正在闭合时不会继续追踪尚未执行的最终目标。这是软件保持，不是硬件急停，也不主动释放夹爪。此行为需要重启运行器加载新代码；通过 `/v1/schema` 的 `stop_behavior` 字段确认，旧进程不支持该保持语义。运动状态可用`wait_motion()`等待，但必须先确认相应命令applied；仅支持单一控制器。
 - 速度上限：平移2mm/s，转动0.1rad/s，每指0.5mm/s；加速度上限：平移10mm/s²，转动0.5rad/s²，每指2mm/s²。接触时实际位置可能滞后，不每步清零速度。
-- `outputs/assembly_physics/micromani_assembly.usda`提供动态零件和TPU接触材料；旧table_parts场景仍保留。密度、摩擦、柔顺性未按实物标定，详见ASSEMBLY_PHYSICS.md。
+- 默认场景为 `outputs/wlt_tray_20261123/layout.usda`，包含 33 个工件。`outputs/assembly_physics/micromani_assembly.usda` 作为底层提供动态零件和TPU接触材料；旧table_parts场景仍保留。密度、摩擦、柔顺性未按实物标定，详见ASSEMBLY_PHYSICS.md。
 
 ## 兼容说明和验证
 

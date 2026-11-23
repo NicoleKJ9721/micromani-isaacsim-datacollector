@@ -5,11 +5,12 @@ import json
 import socket
 import time
 from pathlib import Path
+from micromani_lerobot_schema import STAGE_PATH
 
 
 def main():
     p = argparse.ArgumentParser()
-    p.add_argument('--stage', required=True)
+    p.add_argument('--stage', default=STAGE_PATH)
     p.add_argument('--session', required=True)
     p.add_argument('--operator-left-model-side', choices=['left','right'], required=True)
     p.add_argument('--zero-gap-mm', type=float, nargs=2, required=True, metavar=('LEFT','RIGHT'))

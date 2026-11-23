@@ -49,6 +49,16 @@ def tabletop(rgb,T,f,table_z=.1984,table_y=-.09):
             out[kind].append((uv,xyz))
     return out
 
+def wlt_pocket_candidates(detections):
+    """Keep RGB observations in the fixed J2 and T storage zones of the WLT tray."""
+    bounds = {'gold': (-.0445, -.0305, -.093, -.074),
+              'sleeve': (-.018, .018, -.122, -.108)}
+    result = {}
+    for kind, (xmin, xmax, ymin, ymax) in bounds.items():
+        result[kind] = [row for row in detections[kind]
+                        if xmin <= row[1][0] <= xmax and ymin <= row[1][1] <= ymax]
+    return result
+
 def project(points,T,f):
     cam=(np.asarray(points)-T[3,:3])@T[:3,:3].T
     return np.array([319.5,239.5])+f*cam[...,:2]*np.array([-1,1])/cam[...,2:3]

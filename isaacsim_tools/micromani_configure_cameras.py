@@ -9,7 +9,7 @@ import math
 from pathlib import Path
 
 
-STAGE_PATH = "/isaac-sim/.local/share/ov/data/micromani/micromanipulator_scene.usd"
+from micromani_lerobot_schema import STAGE_PATH
 
 CAMERA_POSES = {
     "/micromanipulator/link6_left/left_wrist_camera": {

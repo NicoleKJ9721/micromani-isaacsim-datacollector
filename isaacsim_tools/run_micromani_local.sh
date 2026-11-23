@@ -4,11 +4,10 @@ ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 MODE="${1:-record}"
 shift || true
 : "${ISAACSIM_PYTHON:?Set ISAACSIM_PYTHON to Isaac Sim python.sh}"
-: "${MICROMANI_STAGE:?Set MICROMANI_STAGE to the configured USD scene}"
 SESSION="${MICROMANI_SESSION_NAME:-micromani_$(date +%Y%m%d_%H%M%S)}"
 RAW="${MICROMANI_RAW_SESSION:-$ROOT_DIR/datasets/raw/$SESSION}"
 CALIBRATION="${MICROMANI_CALIBRATION:-$ROOT_DIR/config/simulation_data_contract.json}"
-ARGS=(--stage "$MICROMANI_STAGE" --calibration "$CALIBRATION" --session "$RAW" --task "${MICROMANI_TASK:-Bimanual micro manipulation}" --fps "${MICROMANI_FPS:-30}")
+ARGS=(--calibration "$CALIBRATION" --session "$RAW" --task "${MICROMANI_TASK:-Bimanual micro manipulation}" --fps "${MICROMANI_FPS:-30}")
 if [[ "$MODE" == smoke ]]; then
     ARGS+=(--headless --smoke-frames "${MICROMANI_FRAMES:-6}")
 elif [[ "$MODE" != record ]]; then

@@ -59,7 +59,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         from micromani_square_motion import SquareStroke, InsertionMonitor
         from micromani_square_trajectory import audit, HELD_PHASES, relative_pose, grip_drift
         from micromani_clearance import PlatformClearance
-        from micromani_square_finger_mesh import SquareFingerMeshes
+        from micromani_square_finger_mesh import SquareFingerMeshes, square_contact_pairs
         from micromani_square_bore_mesh import SquareBoreMesh, support_height
         from micromani_grip_sensing import create_finger_sensors, read_grip_sensors
         from micromani_square_quality import held_square, square_bore_clearance, axial_sweep_clearance, configure_square_finger_contacts
@@ -115,6 +115,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         second_finger = body('/micromanipulator/link_finger2_left')
         platform = PlatformClearance.from_stage(stage)
         grasp_meshes = SquareFingerMeshes.from_stage(stage, peg_path)
+        holder_finger_meshes = SquareFingerMeshes.from_stage(stage,'/World/TableParts/block_1')
         bore_mesh = SquareBoreMesh.from_stage(stage,peg_path,'/World/TableParts/block_1')
         seat_floor = support_height(stage)
         cad_steps = 0
@@ -123,18 +124,26 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         pose_batch = []
         mesh_steps = 0
         mesh_hits = {}
+        holder_hits = {}
         def check_grasp_batch():
-            nonlocal mesh_steps, mesh_hits
+            nonlocal mesh_steps, mesh_hits, holder_hits
             if not pose_batch:
                 return
             first_step = round(world.current_time * physics_hz) - len(pose_batch) + 1
-            result = grasp_meshes.intersections(pose_batch)
-            mesh_steps += len(pose_batch)
-            mesh_hits = {k:[first_step+i for i in v] for k,v in result.items() if v}
+            batch=np.asarray(pose_batch)
+            hits=square_contact_pairs(grasp_meshes,holder_finger_meshes,batch)
+            mesh_steps += len(batch)
+            mesh_hits = {k:[first_step+i for i in v] for k,v in hits['peg'].items() if v}
+            holder_hits = {k:[first_step+i for i in v] for k,v in hits['holder'].items() if v}
             if mesh_hits:
-                np.savez_compressed(out/'square_contact_failure.npz', poses=np.array(pose_batch),
-                                    first_physics_step=first_step, physics_hz=physics_hz)
-                raise SquareTrialFailure(f'square stock intersects finger meshes at physics step {min(min(v) for v in mesh_hits.values())}')
+                np.savez_compressed(out/'square_contact_failure.npz',poses=batch[:,:3],
+                                    first_physics_step=first_step,physics_hz=physics_hz)
+            if holder_hits:
+                np.savez_compressed(out/'square_holder_contact_failure.npz',poses=batch[:,[3,1,2]],
+                                    first_physics_step=first_step,physics_hz=physics_hz)
+            if mesh_hits or holder_hits:
+                source,fail = ('peg',mesh_hits) if mesh_hits else ('holder',holder_hits)
+                raise SquareTrialFailure(f'square {source} intersects finger meshes at physics step {min(min(v) for v in fail.values())}')
             pose_batch.clear()
         robot = Articulation(ARTICULATION_ROOT)
         robot.initialize()
@@ -251,7 +260,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                 drive_targets(robot, indices, recording.drive(q) if recording else q)
                 world.step(render=False)
                 if recording:
-                    body_states = [view.get_world_poses() for view in (peg,finger,second_finger)]
+                    body_states = [view.get_world_poses() for view in (peg,finger,second_finger,block)]
                     pose_batch.append([np.r_[pos[0],quat[0]] for pos,quat in body_states])
                     if len(pose_batch) >= 32:
                         check_grasp_batch()
@@ -358,6 +367,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             check_grasp_batch()
             result['finger_mesh_physics_steps'] = mesh_steps
             result['finger_mesh_intersections'] = mesh_hits
+            result['holder_finger_intersections'] = holder_hits
             recording.finish(None,result)
             (out/'sensor_check.json').write_text(json.dumps(result,indent=2))
             return True
@@ -593,6 +603,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         check_grasp_batch()
         result['finger_mesh_physics_steps'] = mesh_steps
         result['finger_mesh_intersections'] = mesh_hits
+        result['holder_finger_intersections'] = holder_hits
         result['seating_mesh'] = dict(occupied_steps=cad_steps,minimum_cad_wall_mm=min_cad_wall,
                                       minimum_floor_plane_gap_mm=min_floor,support_z_m=seat_floor)
         recording.truth.flush()
@@ -614,7 +625,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                       phase_times_s=phase_stamps,phase_history=phase_history, phases=rows, insertion_attempts=insertion_attempts,
                       peak_wrist_force_above_tare_physics_N=peak_force_n,
                       minimum_wall_clearance_mm=minimum_clearance_mm,
-                      finger_mesh_physics_steps=mesh_steps, finger_mesh_intersections=mesh_hits,
+                      finger_mesh_physics_steps=mesh_steps, finger_mesh_intersections=mesh_hits, holder_finger_intersections=holder_hits,
                       seating_mesh=dict(occupied_steps=cad_steps,minimum_cad_wall_mm=min_cad_wall,
                                         minimum_floor_plane_gap_mm=min_floor,support_z_m=seat_floor))
         recording.finish(False,result)

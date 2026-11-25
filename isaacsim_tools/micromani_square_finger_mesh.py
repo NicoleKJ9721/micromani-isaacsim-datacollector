@@ -14,11 +14,16 @@ class SquareFingerMeshes:
             return wp.Mesh(points=wp.array(vertices, dtype=wp.vec3, device=self.device),
                            indices=wp.array(np.arange(len(vertices)), dtype=wp.int32, device=self.device))
 
+        def surface(vertices):
+            lo,hi = vertices.min(axis=0),vertices.max(axis=0)
+            return mesh(vertices),len(vertices)//3,(lo+hi)/2,(hi-lo)/2
+
         self.peg = mesh(peg)
+        self.lo,self.hi = peg.min(axis=0),peg.max(axis=0)
         self.fingers = []
         for visual, collision in finger_surfaces:
-            first = (mesh(visual), len(visual)//3)
-            second = first if np.array_equal(visual, collision) else (mesh(collision), len(collision)//3)
+            first = surface(visual)
+            second = first if np.array_equal(visual, collision) else surface(collision)
             self.fingers.append((first, second))
 
     @classmethod
@@ -41,14 +46,25 @@ class SquareFingerMeshes:
             relative = np.broadcast_to(np.eye(4),(len(poses),4,4)).copy()
             relative[:,:3,:3] = inverse @ rotations[:,finger_index]
             relative[:,:3,3] = (inverse @ (poses[:,finger_index,:3] - poses[:,0,:3])[...,None])[...,0]
-            matrices = wp.array(relative, dtype=wp.mat44, device=self.device)
-            for key, (model, faces) in zip(('visual','collision'), surfaces):
+            for key, (model, faces, center, half) in zip(('visual','collision'), surfaces):
                 label = f'finger{finger_index}_{key}'
                 if key == 'collision' and model is surfaces[0][0]:
                     results[label] = list(results[f'finger{finger_index}_visual'])
                     continue
-                hits = wp.zeros(len(poses), dtype=wp.int32, device=self.device)
-                wp.launch(_intersections, (len(poses),faces), inputs=[model.id,self.peg.id,matrices,hits],
-                          device=self.device)
-                results[label] = np.flatnonzero(hits.numpy()).tolist()
+                rotation=relative[:,:3,:3]
+                centers=rotation@center+relative[:,:3,3]
+                radii=np.abs(rotation)@half
+                # Enlarge the inexpensive boxes before rejecting distant steps. The CAD test stays exact.
+                candidates=np.flatnonzero(np.all((centers-radii<=self.hi+1e-6)&(centers+radii>=self.lo-1e-6),axis=1))
+                results[label]=[]
+                if len(candidates):
+                    matrices=wp.array(relative[candidates],dtype=wp.mat44,device=self.device)
+                    hits=wp.zeros(len(candidates),dtype=wp.int32,device=self.device)
+                    wp.launch(_intersections,(len(candidates),faces),inputs=[model.id,self.peg.id,matrices,hits],device=self.device)
+                    results[label]=candidates[np.flatnonzero(hits.numpy())].tolist()
         return results
+
+
+def square_contact_pairs(peg, holder, samples):
+    poses=np.asarray(samples)
+    return {'peg':peg.intersections(poses[:,:3]), 'holder':holder.intersections(poses[:,[3,1,2]])}

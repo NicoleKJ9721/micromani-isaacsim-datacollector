@@ -28,3 +28,26 @@ class SquareMeshTests(unittest.TestCase):
         self.assertEqual(found['finger1_collision'], [])
         self.assertEqual(found['finger2_visual'], [0])
         self.assertEqual(found['finger2_collision'], [0])
+
+    def test_holder_can_intersect_a_finger_while_pin_is_clear(self):
+        try:
+            from micromani_square_finger_mesh import SquareFingerMeshes, square_contact_pairs
+        except ModuleNotFoundError as exc:
+            if exc.name=='warp':
+                self.skipTest('requires the Isaac Warp installation')
+            raise
+        face=np.array([[0.,0.,0.],[.004,0.,0.],[0.,.004,0.]])
+        tip=np.array([[.001,.001,-.001],[.001,.001,.001],[.002,.001,.001]])
+        surfaces=[(tip,tip),(tip,tip)]
+        pin=SquareFingerMeshes(face,surfaces)
+        block=SquareFingerMeshes(face,surfaces)
+        poses=np.zeros((4,4,7))
+        poses[:,:,3]=1.
+        poses[:,0,0]=.3
+        poses[:,1:3,0]=.2
+        poses[1,1,0]=0.
+        poses[3,2,0]=0.
+        actual=square_contact_pairs(pin,block,poses)
+        self.assertTrue(all(not rows for rows in actual['peg'].values()))
+        self.assertEqual(actual['holder']['finger1_collision'],[1])
+        self.assertEqual(actual['holder']['finger2_visual'],[3])

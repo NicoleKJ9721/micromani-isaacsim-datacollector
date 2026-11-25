@@ -59,6 +59,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         from micromani_square_motion import SquareStroke, InsertionMonitor
         from micromani_square_trajectory import audit, HELD_PHASES, relative_pose, grip_drift
         from micromani_clearance import PlatformClearance
+        from micromani_square_events import recorded_events
         from micromani_square_finger_mesh import SquareFingerMeshes, square_contact_pairs
         from micromani_square_bore_mesh import SquareBoreMesh, support_height, configure_square_seat_contacts
         from micromani_grip_sensing import create_finger_sensors, read_grip_sensors
@@ -300,6 +301,13 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                             raise InsertionInterrupted(reason,height_mm,force_n)
                     elif force_n >= .5:
                         raise SquareTrialFailure(f'left wrist force above pre-contact tare reached {force_n:.4f} N')
+
+        def save_trial(result):
+            recording.truth.flush()
+            result['observed_behaviour'] = recorded_events(recording.directory,result)
+            recording.finish(None if result['passed'] else False,result)
+            (out/'quality.json').write_text(json.dumps(result,indent=2,allow_nan=False))
+            return result['passed']
 
         def apply_style():
             nonlocal operator_event
@@ -635,9 +643,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         if not result['passed']:
             result['fail_reasons'].append('physical_pickup_or_seating')
         result['passed'] = not result['fail_reasons']
-        recording.finish(False if not result['passed'] else None, result)
-        (out / 'quality.json').write_text(json.dumps(result, indent=2, allow_nan=False))
-        return result['passed']
+        return save_trial(result)
     except SquareTrialFailure as failure:
         result = dict(trial_kind='recording_commissioning', counted_as_accepted_demonstration=False,
                       passed=False, fail_reasons=[str(failure)], sim_time_s=float(world.current_time),
@@ -647,8 +653,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                       finger_mesh_physics_steps=mesh_steps, finger_mesh_intersections=mesh_hits, holder_finger_intersections=holder_hits,
                       seating_mesh=dict(occupied_steps=cad_steps,minimum_cad_wall_mm=min_cad_wall,
                                         minimum_floor_plane_gap_mm=min_floor,support_z_m=seat_floor))
-        recording.finish(False,result)
-        (out/'quality.json').write_text(json.dumps(result, indent=2, allow_nan=False))
+        save_trial(result)
         print('SQUARE_TRIAL_FAILED',str(failure),flush=True)
         return False
     except Exception:

@@ -55,6 +55,14 @@ def jaw_offset_xy_mm(base, action, signed_mm):
     return signed_mm*direction/np.linalg.norm(direction)
 
 
+def pick_half_opening_m(width_mm, lateral_offset_mm):
+    """The drawing calls for 4.2 mm full gap on a centered descent."""
+    if lateral_offset_mm == 0.:
+        return .0021
+    # Leave 120 µm on the near side of the deliberately displaced stock.
+    return (width_mm / 2 + abs(lateral_offset_mm) + .12) * .001
+
+
 def reachable_pick_offset(base, pick_action, signed_mm, jac):
     """Keep the scheduled offset across the jaws and select a side within linear travel."""
     offset = jaw_offset_xy_mm(base, pick_action, signed_mm)

@@ -90,7 +90,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         from micromani_sim_contract import SimContract
         from micromani_microscope import load_config as microscope_config, apply_to_stage
         from micromani_error_injection import load_config as error_config
-        from micromani_square_reach import plan_square_pickup, square_alignment_target, reachable_pick_offset
+        from micromani_square_reach import plan_square_pickup, square_alignment_target, reachable_pick_offset, pick_half_opening_m
         microscope = microscope_config()
         microscope['target_world_m'] = [.008, -.100, .200]
         apply_to_stage(stage, microscope)
@@ -378,7 +378,8 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                 raise SquareTrialFailure(f'square grasp failed at {name}: {row}')
             return part[2, 3]
 
-        q = target(.213, .0031)
+        nominal_open = pick_half_opening_m(width, 0.)
+        q = target(.213, nominal_open)
         initial_robot = q.copy()
         apply_control_action(robot, indices, q.tolist())
         move(q, physics_hz//2)
@@ -395,7 +396,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         recording.wrist.update(rounded,1/physics_hz)
         if sensor_frames:
             mark('sensor_check')
-            probe = target(.2126,.0031)
+            probe = target(.2126,nominal_open)
             move(probe, sensor_frames*ticks_per_frame,smooth=True)
             result = {'trial_kind':'sensor_check','simulated_task_successes':0,'frames':recording.session.frame_count,
                       'seed':seed,'level':level,'slot':slot}
@@ -407,7 +408,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             (out/'sensor_check.json').write_text(json.dumps(result,indent=2))
             return True
         mark('free_approach')
-        move(target(.20431,.0031),0,cruise_s=8.69/rng.uniform(2.5,4.))
+        move(target(.20431,nominal_open),0,cruise_s=8.69/rng.uniform(2.5,4.))
         apply_style()
         attempts = []
         home_center = center.copy()
@@ -422,16 +423,22 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                 center[:2] += offset_xy_mm*.001
                 operator_event = {'kind':'initial_pick_offset','displacement_xy_mm':offset_xy_mm.tolist()}
             mark('pick_approach')
-            move(target(.2008,.0031),math.ceil(1.875 * abs(position(q)[2]-.2008)*1e3 / rng.uniform(.75,1.) * physics_hz),smooth=True)
+            opening = pick_half_opening_m(width, planned_offset_mm)
+            if abs(opening-q[6]) > 1e-12:
+                open_target = q.copy()
+                open_target[6] = opening
+                open_steps = math.ceil(1.875*abs(opening-q[6])*1000/.8*physics_hz)
+                move(open_target,open_steps,smooth=True)
+            move(target(.2008,opening),math.ceil(1.875 * abs(position(q)[2]-.2008)*1e3 / rng.uniform(.75,1.) * physics_hz),smooth=True)
             apply_style()
             mark('pick_descent')
-            move(target(.2005,.0031),math.ceil(1.875 * .3 / .25 * physics_hz),smooth=True)
+            move(target(.2005,opening),math.ceil(1.875 * .3 / .25 * physics_hz),smooth=True)
             mark('close')
             early_contact=None
             if fit or planned_offset_mm:
                 # Enter slow closing before a displaced pin can reach either finger.
                 preclose=width*.0005+(abs(planned_offset_mm)+.090)*.001
-                early_contact=move(target(.2005,preclose),math.ceil(1.875*(.0031-preclose)*1000/.8*physics_hz),
+                early_contact=move(target(.2005,preclose),math.ceil(1.875*(opening-preclose)*1000/.8*physics_hz),
                                    smooth=True,watch_pick=True)
                 close_speed=fit['terminal_jaw_speed_cap_mm_s'] if fit else .12
             else:
@@ -454,7 +461,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                 lifted = measure(lift_key)
                 rise = 1000 * (lifted - initial)
             picked = bool(2.8 <= rise <= 3.2 and lift_key in rows and rows[lift_key]['passed'])
-            attempts.append(dict(attempt=attempt+1, planned_displacement_xy_mm=offset_xy_mm.tolist(), early_contact=early_contact,
+            attempts.append(dict(attempt=attempt+1, planned_displacement_xy_mm=offset_xy_mm.tolist(), descent_full_opening_mm=opening*2000, early_contact=early_contact,
                                  lifted_mm=rise, closed=closed_key, lifted=lift_key if lift_key in rows else None, passed=picked))
             operator_event = None
             if picked:
@@ -469,13 +476,13 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             operator_event = {'kind':'retry_pick','previous_attempt':attempt+1,'early_contact':early_contact}
             mark('pick_retry')
             opened=q.copy()
-            opened[6]=.0031
-            move(opened,math.ceil(1.875*(.0031-q[6])*1000/.8*physics_hz),smooth=True)
+            opened[6]=opening
+            move(opened,math.ceil(1.875*(opening-q[6])*1000/.8*physics_hz),smooth=True)
             retreat=q.copy()
             retreat[:3] += np.linalg.solve(jac,[0,0,.001])
             move(retreat,math.ceil(1.875/.8*physics_hz),smooth=True)
             center[:2] = part[:2] + offset
-            above=target(.20431,.0031)
+            above=target(.20431,opening)
             retreat_mm=np.linalg.norm(position(above)-position(q))*1000
             move(above,max(ticks_per_frame,math.ceil(1.875*retreat_mm/.8*physics_hz)),smooth=True)
         result = dict(drive_limit_per_finger_N=drive_limit_n, peg=peg_path, commanded_lift_mm=3.,

@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'isaacsim_tools'))
-from micromani_square_reach import jaw_offset_xy_mm, pickup, plan_square_pickup, reachable_pick_offset
+from micromani_square_reach import jaw_offset_xy_mm, pickup, plan_square_pickup, reachable_pick_offset, pick_half_opening_m
 from micromani_square_quality import early_single_contact
 from micromani_robot_calibration import frames
 
@@ -40,6 +40,13 @@ class SquarePickRetryTests(unittest.TestCase):
         result=reachable_pick_offset(base,q,-.47,np.eye(3))
         np.testing.assert_allclose(result,-req)
         self.assertAlmostEqual(np.linalg.norm(result),.47)
+
+    def test_opening_matches_drawing_and_clears_the_scheduled_displacement(self):
+        for width in (3.95, 3.98, 3.99):
+            self.assertAlmostEqual(2000*pick_half_opening_m(width,0.),4.2)
+            for displacement in (-.5, .3):
+                half=pick_half_opening_m(width,displacement)*1000
+                self.assertAlmostEqual(half-width/2-abs(displacement),.12)
 
     def test_detects_unilateral_contact_only_while_gap_is_wider_than_pin(self):
         self.assertTrue(early_single_contact([0.,.003],.0024,3.98))

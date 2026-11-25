@@ -59,6 +59,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         from micromani_square_motion import SquareStroke, InsertionMonitor
         from micromani_clearance import PlatformClearance
         from micromani_square_finger_mesh import SquareFingerMeshes
+        from micromani_square_bore_mesh import SquareBoreMesh, support_height
         from micromani_grip_sensing import create_finger_sensors, read_grip_sensors
         from micromani_square_quality import held_square, square_bore_clearance, axial_sweep_clearance, configure_square_finger_contacts
         from micromani_record_session import synchronize_cameras
@@ -113,6 +114,11 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         second_finger = body('/micromanipulator/link_finger2_left')
         platform = PlatformClearance.from_stage(stage)
         grasp_meshes = SquareFingerMeshes.from_stage(stage, peg_path)
+        bore_mesh = SquareBoreMesh.from_stage(stage,peg_path,'/World/TableParts/block_1')
+        seat_floor = support_height(stage)
+        cad_steps = 0
+        min_cad_wall = None
+        min_floor = None
         pose_batch = []
         mesh_steps = 0
         mesh_hits = {}
@@ -197,6 +203,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
 
         def move(dest, steps, smooth=False, check_bore=False, cruise_s=None):
             nonlocal q, max_speed, last_truth, minimum_clearance_mm, peak_force_n, peak_block_drift_mm
+            nonlocal cad_steps, min_cad_wall, min_floor
             for value, name in zip(dest, CONTROL_ORDER):
                 lo, hi = JOINT_LIMITS[name]
                 if not lo <= value <= hi:
@@ -244,6 +251,19 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                     peg_now, block_now = pose(peg),pose(block)
                     peak_block_drift_mm = max(peak_block_drift_mm,float(np.linalg.norm(block_now[:3,3]-initial_block))*1000)
                     clearance = square_bore_clearance(peg_now,block_now,width)
+                    cad_wall = bore_mesh.clearance(peg_now,block_now)
+                    if cad_wall is not None:
+                        floor_gap = bore_mesh.floor_gap_mm(peg_now,seat_floor)
+                        cad_steps += 1
+                        min_cad_wall = cad_wall if min_cad_wall is None else min(cad_wall,min_cad_wall)
+                        min_floor = floor_gap if min_floor is None else min(floor_gap,min_floor)
+                        if cad_wall < 0. or floor_gap < 0. or (clearance is not None and clearance < 0.):
+                            step = round(world.current_time*physics_hz)
+                            np.savez_compressed(out/'square_seating_failure.npz',peg=peg_now,block=block_now,
+                                                support_z_m=seat_floor,physics_step=step,hz=physics_hz,
+                                                cad_wall_mm=cad_wall,floor_gap_mm=floor_gap,phase=phase)
+                            raise SquareTrialFailure(f'square seating at step {step}: CAD wall {cad_wall:.9f} mm, '
+                                                     f'support plane {floor_gap:.9f} mm, nominal wall {clearance} mm')
                     if clearance is not None:
                         insertion_samples.append(clearance)
                         minimum_clearance_mm = min(minimum_clearance_mm,clearance) if minimum_clearance_mm is not None else clearance
@@ -561,6 +581,8 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         check_grasp_batch()
         result['finger_mesh_physics_steps'] = mesh_steps
         result['finger_mesh_intersections'] = mesh_hits
+        result['seating_mesh'] = dict(occupied_steps=cad_steps,minimum_cad_wall_mm=min_cad_wall,
+                                      minimum_floor_plane_gap_mm=min_floor,support_z_m=seat_floor)
         recording.truth.flush()
         trajectory = audit(recording.directory, microscope)
         result['trajectory_audit'] = trajectory
@@ -580,7 +602,9 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                       phase_times_s=phase_stamps,phase_history=phase_history, phases=rows, insertion_attempts=insertion_attempts,
                       peak_wrist_force_above_tare_physics_N=peak_force_n,
                       minimum_wall_clearance_mm=minimum_clearance_mm,
-                      finger_mesh_physics_steps=mesh_steps, finger_mesh_intersections=mesh_hits)
+                      finger_mesh_physics_steps=mesh_steps, finger_mesh_intersections=mesh_hits,
+                      seating_mesh=dict(occupied_steps=cad_steps,minimum_cad_wall_mm=min_cad_wall,
+                                        minimum_floor_plane_gap_mm=min_floor,support_z_m=seat_floor))
         recording.finish(False,result)
         (out/'quality.json').write_text(json.dumps(result, indent=2, allow_nan=False))
         print('SQUARE_TRIAL_FAILED',str(failure),flush=True)

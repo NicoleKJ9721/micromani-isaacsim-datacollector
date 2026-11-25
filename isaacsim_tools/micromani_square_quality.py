@@ -18,6 +18,14 @@ def held_square(peg_pose, finger_axis, contact_points):
             'passed': bool(bilateral and exposure >= 3.2 and tilt < 2.)}
 
 
+def pick_band_evidence(finger_poses, hull_vertices, tray_top_m):
+    """Actual lowest CAD point of each finger, in mm above the WLT tray top."""
+    heights = [float((pose[2, 3] - tray_top_m + (vertices @ pose[2, :3]).min()) * 1000)
+               for pose, vertices in zip(finger_poses, hull_vertices)]
+    return {'lower_edges_above_tray_mm': heights,
+            'inside_pick_band': len(heights) == 2 and all(2.0 <= z <= 2.8 for z in heights)}
+
+
 def square_bore_clearance(peg_pose, block_pose, width_mm):
     """Signed minimum wall clearance in mm over the occupied depth, including tilt and yaw."""
     rotation = block_pose[:3, :3].T @ peg_pose[:3, :3]

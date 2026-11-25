@@ -53,17 +53,18 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         from scipy.spatial.transform import Rotation
         from micromani_lerobot_schema import (STAGE_PATH, DEFAULT_HOME_ACTION, ARTICULATION_ROOT,
                                              CAMERA_SPECS, CONTROL_ORDER, JOINT_LIMITS)
-        from micromani_robot_calibration import tcp
+        from scipy.spatial import ConvexHull
+        from micromani_robot_calibration import tcp, TCP_OFFSETS
         from micromani_collect_isaac import get_dof_names, apply_control_action, get_control_state, read_force_torque
         from micromani_motion import drive_targets
         from micromani_square_motion import SquareStroke, InsertionMonitor
         from micromani_square_trajectory import audit, HELD_PHASES, relative_pose, grip_drift
-        from micromani_clearance import PlatformClearance
+        from micromani_clearance import PlatformClearance, stage_triangles
         from micromani_square_events import recorded_events
         from micromani_square_finger_mesh import SquareFingerMeshes, square_contact_pairs
-        from micromani_square_bore_mesh import SquareBoreMesh, support_height, configure_square_seat_contacts
+        from micromani_square_bore_mesh import PLATE, SquareBoreMesh, support_height, configure_square_seat_contacts
         from micromani_grip_sensing import create_finger_sensors, read_grip_sensors
-        from micromani_square_quality import held_square, square_bore_clearance, axial_sweep_clearance, configure_square_finger_contacts, ready_to_unload, early_single_contact
+        from micromani_square_quality import held_square, pick_band_evidence, square_bore_clearance, axial_sweep_clearance, configure_square_finger_contacts, ready_to_unload, early_single_contact
         from micromani_record_session import synchronize_cameras
 
         for setting in ('/exts/isaacsim.core.throttling/enable_async', '/app/asyncRendering',
@@ -115,6 +116,13 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         block_reset = reset_square(block, [.008,-.100,.19701], 6., 6.2, rng)
         finger = body('/micromanipulator/link_finger1_left')
         second_finger = body('/micromanipulator/link_finger2_left')
+        wrist_body = body('/micromanipulator/link6_left')
+        tip_hulls = []
+        for index in (1, 2):
+            path = f'/micromanipulator/link_finger{index}_left'
+            points = np.unique(stage_triangles(stage, path+'/visuals', path), axis=0)
+            tip_hulls.append(points[ConvexHull(points).vertices])
+        tray_top_m = float(stage_triangles(stage, PLATE)[:, 2].max())
         platform = PlatformClearance.from_stage(stage)
         grasp_meshes = SquareFingerMeshes.from_stage(stage, peg_path)
         holder_finger_meshes = SquareFingerMeshes.from_stage(stage,'/World/TableParts/block_1')
@@ -209,10 +217,24 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             phase = name
             phase_stamps[name] = float(world.current_time)
             phase_history.append(dict(phase=name,sim_time_s=float(world.current_time)))
+        def grasp_readback(part, first, second):
+            contacts, forces = [], []
+            for i in (1, 2):
+                active = [r for r in sensors['left', i].get_current_frame()['contacts']
+                          if peg_path in (r['body0'], r['body1']) and np.linalg.norm(r['impulse']) > 0]
+                contacts.append([r['position'] for r in active])
+                forces.append(sum(float(np.linalg.norm(r['impulse'])) * physics_hz for r in active))
+            row = held_square(part, first[:3, 0], contacts)
+            row.update(pick_band_evidence((first, second), tip_hulls, tray_top_m), finger_force_N=forces)
+            return row
+
         def evidence():
             pr = pose(peg); br = pose(block); fr = pose(finger)
+            tcp_pose = pose(wrist_body)
+            tcp_pose[:3, 3] += tcp_pose[:3, :3] @ TCP_OFFSETS['left']
             return dict(phase=phase, peg_pose_m=pr.tolist(), block_pose_m=br.tolist(),
-                        finger_pose_m=fr.tolist(), width_mm=width, operator_event=operator_event)
+                        finger_pose_m=fr.tolist(), tcp_pose_m=tcp_pose.tolist(),
+                        grasp=grasp_readback(pr, fr, pose(second_finger)), width_mm=width, operator_event=operator_event)
 
         def move(dest, steps, smooth=False, check_bore=False, cruise_s=None, watch_pick=False):
             nonlocal q, max_speed, last_truth, minimum_clearance_mm, peak_force_n, peak_block_drift_mm
@@ -345,15 +367,10 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             for camera, (rgb, _) in images.items():
                 Image.fromarray(rgb).save(out / f'{name}_{camera}.png')
             part = pose(peg)
-            contacts, forces = [], []
-            for i in (1, 2):
-                active = [r for r in sensors['left', i].get_current_frame()['contacts']
-                          if peg_path in (r['body0'], r['body1']) and np.linalg.norm(r['impulse']) > 0]
-                contacts.append([r['position'] for r in active])
-                forces.append(sum(float(np.linalg.norm(r['impulse'])) * physics_hz for r in active))
-            row = held_square(part, pose(finger)[:3, 0], contacts)
-            row.update(sim_time_s=float(world.current_time), peg_origin_m=part[:3, 3].tolist(),
-                       finger_force_N=forces)
+            row = grasp_readback(part, pose(finger), pose(second_finger))
+            if name.startswith('closed'):
+                row['passed'] = row['passed'] and row['inside_pick_band']
+            row.update(sim_time_s=float(world.current_time), peg_origin_m=part[:3, 3].tolist())
             rows[name] = row
             print(name, json.dumps(row), flush=True)
             if name in ('aligned','inserted') and not row['passed']:

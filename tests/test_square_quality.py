@@ -38,3 +38,16 @@ class SquareQualityTests(unittest.TestCase):
                                   (.003,.006,[.0,.03])):
             with self.subTest(bottom=bottom,wall=wall,loads=loads):
                 self.assertFalse(ready_to_unload(bottom,wall,loads))
+
+class SquarePickBandEvidenceTests(unittest.TestCase):
+    def test_requires_both_real_lower_edges_at_the_stock_pick_height(self):
+        from micromani_square_quality import pick_band_evidence
+        left=np.eye(4);right=np.eye(4)
+        left[:3,3]=[0,0,.2005];right[:3,3]=[0,0,.2008]
+        # A nominally level TCP can still have one finger below the band.
+        edges=[np.array([[0.,0.,-.00055],[0.,0.,.001]]),np.array([[0.,0.,-.0002]])]
+        evidence=pick_band_evidence([left,right],edges,.198)
+        np.testing.assert_allclose(evidence['lower_edges_above_tray_mm'],[1.95,2.6])
+        self.assertFalse(evidence['inside_pick_band'])
+        left[2,3]+=.0002
+        self.assertTrue(pick_band_evidence([left,right],edges,.198)['inside_pick_band'])

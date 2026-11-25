@@ -30,3 +30,45 @@ def pickup(base, site, yaw_deg, side, allow_offset):
                               center_offset_mm=(offset * 1000).tolist(), tilt_deg=tilt,
                               fk_residual_um=float(residual * 1e6))
     return best[1] if best else None
+
+
+def square_alignment_target(measured, base, peg_pose, block_pose):
+    """Reorient the held square peg onto the closest equivalent square-bore frame at fixed peg position."""
+    from micromani_home_geometry import rot
+
+    measured = np.asarray(measured, dtype=float)
+    joint = measured.copy()
+    original_tcp = base @ tcp(measured,'left')
+    peg_in_tcp = np.linalg.solve(original_tcp,peg_pose)
+    choices = [block_pose[:3,:3] @ rot([0,0,1],np.deg2rad(angle))
+               for angle in (0,90,180,270)]
+    desired = min(choices,key=lambda r:np.linalg.norm(r - peg_pose[:3,:3]))
+
+    def rotation_error(rotary):
+        joint[3:6] = rotary
+        candidate = base[:3,:3] @ tcp(joint,'left')[:3,:3] @ peg_in_tcp[:3,:3]
+        return (candidate-desired).ravel()
+
+    bounds = np.asarray([JOINT_LIMITS[k] for k in CONTROL_ORDER[3:6]]).T
+    wrist = measured[3:6].copy()
+    for _ in range(8):
+        residual = rotation_error(wrist)
+        if np.linalg.norm(residual) < 1e-9:
+            break
+        jacobian = np.column_stack([(rotation_error(wrist + step*1e-5)-residual)/1e-5 for step in np.eye(3)])
+        update = np.linalg.lstsq(jacobian,-residual,rcond=None)[0]
+        wrist = np.clip(wrist+update,*bounds)
+    if np.linalg.norm(rotation_error(wrist)) > 1e-6:
+        raise ValueError('square orientation outside wrist travel')
+    joint[3:6] = wrist
+
+    def part_origin(action):
+        return (base @ tcp(action,'left') @ peg_in_tcp)[:3,3]
+    center = part_origin(joint)
+    jac = np.column_stack([(part_origin(joint + np.eye(14)[i]*.0001)-center)/.0001 for i in range(3)])
+    joint[:3] += np.linalg.solve(jac,peg_pose[:3,3]-center)
+    for index in range(6):
+        lo, hi = JOINT_LIMITS[CONTROL_ORDER[index]]
+        if not lo <= joint[index] <= hi:
+            raise ValueError(f'{CONTROL_ORDER[index]} outside travel during square alignment')
+    return joint

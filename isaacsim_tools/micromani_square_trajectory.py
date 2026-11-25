@@ -66,13 +66,14 @@ def audit(directory, microscope):
         raise ValueError(f'unpaired frame streams: public={len(frames)}, expert={len(truth)}')
     limits = {'free_approach':4, 'pick_approach':1, 'pick_descent':.3, 'close':.3,
               'lift':1, 'carry':4, 'approach_bore':1, 'align':.3, 'insert':.2, 'release':.3,
-              'retreat':4, 'return_home':4}
+              'retreat':4, 'return_home':4, 'probe':.3, 'withdraw':.2, 'pick_retry':1.}
     phases = set()
     speed, angular, jaw = {}, {}, {}
     ref = prev = None
     max_slip = max_turn = max_part_speed = 0.
     min_wall = None
     tare, load = [], []
+    insertion_peaks = []
     view = {}
     insertion_in_frame = True
     moving_with_grip = 0
@@ -80,6 +81,10 @@ def audit(directory, microscope):
         stamp, phase = f['simulation_time'], t['phase']
         if i != f['frame_index'] or i != t['frame_index'] or abs(stamp-t['sim_time_s']) > 1e-6:
             raise ValueError(f'unpaired frame or timestamp at {i}')
+        if prev and prev['phase'] == 'insert' and phase != 'insert':
+            if len(tare) >= 6 and load:
+                insertion_peaks.append(insertion_force(tare[-6:],load))
+            tare,load = [],[]
         phases.add(phase)
         peg, block, finger = [np.asarray(t[k]) for k in ('peg_pose_m','block_pose_m','finger_pose_m')]
         measured = f['measured_state']
@@ -98,7 +103,7 @@ def audit(directory, microscope):
                 'peg':peg[:3,3], 'block':block[:3,3]}
         if phase == 'carry' and ref is None:
             ref = relative_pose(finger, peg)
-        if phase in ('align','insert','approach_bore') and ref is not None:
+        if phase in ('align','insert','probe','withdraw','approach_bore') and ref is not None:
             slip, angle = grip_drift(ref, relative_pose(finger, peg))
             max_slip, max_turn = max(max_slip, slip), max(max_turn, angle)
             moving_with_grip += 1
@@ -116,9 +121,11 @@ def audit(directory, microscope):
             if clearance is not None:
                 min_wall = clearance if min_wall is None else min(clearance, min_wall)
     duration = frames[-1]['timestamp'] - frames[0]['timestamp'] + 1/30
-    peak = insertion_force(tare[-6:], load) if len(tare) >= 6 and load else None
+    if len(tare) >= 6 and load:
+        insertion_peaks.append(insertion_force(tare[-6:],load))
+    peak = max(insertion_peaks,default=None)
     angular_limits = {'carry':3., 'free_approach':3., 'pick_approach':1., 'pick_descent':.5,
-                      'approach_bore':1., 'align':.5, 'close':.5, 'return_home':3., 'retreat':3.}
+                      'approach_bore':1., 'align':.5, 'close':.5, 'return_home':3., 'retreat':3., 'probe':.5, 'withdraw':.5, 'pick_retry':1.}
     home_error = np.abs(np.subtract(frames[-1]['measured_state'], frames[0]['measured_state']))
     home_tolerance = ([.0001] * 3 + [np.deg2rad(.1)] * 3 + [.0001]) * 2
     speed_phases = set(speed) & set(limits)

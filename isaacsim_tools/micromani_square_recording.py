@@ -13,7 +13,7 @@ from micromani_wrist_filter import WristLowpass
 
 
 class SquareRecording:
-    def __init__(self, root, stage_path, contract, task, errors, seed, randomization):
+    def __init__(self, root, stage_path, contract, task, errors, seed, randomization, physics_hz=960):
         self.contract = contract
         path = Path(stage_path).resolve()
         self.session = EpisodeSession(root, contract, fps=30, task=task,
@@ -24,7 +24,7 @@ class SquareRecording:
         self.session.start(extra={'errorInjection':params, 'randomization': randomization})
         self.directory = self.session.root / self.session.active['directory']
         self.truth = (self.directory/'expert.jsonl').open('x')
-        self.delay = DelayLine(self.errors.latency_frames * 32)
+        self.delay = DelayLine(self.errors.latency_frames * (physics_hz//30))
         self.step_index = 0
         self.applied = None
         self.wrist = WristLowpass(contract.metadata()['forceModel']['lowpass']['cutoffHz'])

@@ -16,7 +16,14 @@ class SquareTrialFailure(Exception):
     """A physically unsuccessful episode with valid sensor data."""
 
 
-def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None):
+class InsertionInterrupted(Exception):
+    def __init__(self, reason, height_mm, force_n):
+        super().__init__(reason)
+        self.reading = dict(reason=reason,height_mm=height_mm,force_N=force_n)
+
+
+def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, physics_hz=960):
+    ticks_per_frame = physics_hz//30
     from micromani_square_randomization import square_plan_entry
     plan = square_plan_entry(json.loads(schedule.read_text())['rows'],seed,level,slot) if schedule else {}
     recording = None
@@ -37,10 +44,11 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None):
         from micromani_robot_calibration import tcp
         from micromani_collect_isaac import get_dof_names, apply_control_action, get_control_state, read_force_torque
         from micromani_motion import drive_targets
+        from micromani_square_motion import SquareStroke, InsertionMonitor
         from micromani_clearance import PlatformClearance
         from micromani_square_finger_mesh import SquareFingerMeshes
         from micromani_grip_sensing import create_finger_sensors, read_grip_sensors
-        from micromani_square_quality import held_square, square_bore_clearance, configure_square_finger_contacts
+        from micromani_square_quality import held_square, square_bore_clearance, axial_sweep_clearance, configure_square_finger_contacts
         from micromani_record_session import synchronize_cameras
 
         for setting in ('/exts/isaacsim.core.throttling/enable_async', '/app/asyncRendering',
@@ -65,7 +73,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None):
         from micromani_sim_contract import SimContract
         from micromani_microscope import load_config as microscope_config, apply_to_stage
         from micromani_error_injection import load_config as error_config
-        from micromani_square_reach import pickup
+        from micromani_square_reach import pickup, square_alignment_target
         microscope = microscope_config()
         microscope['target_world_m'] = [.008, -.100, .200]
         apply_to_stage(stage, microscope)
@@ -74,8 +82,8 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None):
                                microscope=microscope,wrist_lowpass=True)
         width = [3.95,3.98,3.99][level-1]
         peg_path = f'/World/TableParts/peg_L{level}_{slot}'
-        world = World(stage_units_in_meters=1., physics_dt=1 / 960, rendering_dt=1 / 30)
-        sensors = create_finger_sensors(dt=1 / 960)
+        world = World(stage_units_in_meters=1., physics_dt=1 / physics_hz, rendering_dt=1 / 30)
+        sensors = create_finger_sensors(dt=1 / physics_hz)
         world.reset()
         for sensor in sensors.values():
             sensor.initialize()
@@ -100,13 +108,13 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None):
             nonlocal mesh_steps, mesh_hits
             if not pose_batch:
                 return
-            first_step = round(world.current_time * 960) - len(pose_batch) + 1
+            first_step = round(world.current_time * physics_hz) - len(pose_batch) + 1
             result = grasp_meshes.intersections(pose_batch)
             mesh_steps += len(pose_batch)
             mesh_hits = {k:[first_step+i for i in v] for k,v in result.items() if v}
             if mesh_hits:
                 np.savez_compressed(out/'square_contact_failure.npz', poses=np.array(pose_batch),
-                                    first_physics_step=first_step, physics_hz=960)
+                                    first_physics_step=first_step, physics_hz=physics_hz)
                 raise SquareTrialFailure(f'square stock intersects finger meshes at physics step {min(min(v) for v in mesh_hits.values())}')
             pose_batch.clear()
         robot = Articulation(ARTICULATION_ROOT)
@@ -154,7 +162,11 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None):
         insertion_samples = []
         force_tare = None
         peak_force_n = 0.
+        insertion_monitor = None
+        insertion_attempts = []
+        phase_history = []
         minimum_clearance_mm = None
+        peak_block_drift_mm = 0.
         phase = 'setup'
         style = operator_style(seed)
         operator_event = None
@@ -165,18 +177,22 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None):
             nonlocal phase
             phase = name
             phase_stamps[name] = float(world.current_time)
+            phase_history.append(dict(phase=name,sim_time_s=float(world.current_time)))
         def evidence():
             pr = pose(peg); br = pose(block); fr = pose(finger)
             return dict(phase=phase, peg_pose_m=pr.tolist(), block_pose_m=br.tolist(),
                         finger_pose_m=fr.tolist(), width_mm=width, operator_event=operator_event)
 
-        def move(dest, steps, smooth=False, check_bore=False):
-            nonlocal q, max_speed, last_truth, minimum_clearance_mm, peak_force_n
+        def move(dest, steps, smooth=False, check_bore=False, cruise_s=None):
+            nonlocal q, max_speed, last_truth, minimum_clearance_mm, peak_force_n, peak_block_drift_mm
             for value, name in zip(dest, CONTROL_ORDER):
                 lo, hi = JOINT_LIMITS[name]
                 if not lo <= value <= hi:
                     raise ValueError(f'{name} target {value} outside [{lo},{hi}]')
             start = q.copy()
+            profile = SquareStroke(dest-start,cruise_s) if cruise_s is not None else None
+            if profile is not None:
+                steps = math.ceil(profile.duration*physics_hz)
             if recording:
                 recording.errors.on_target(dest)
                 if np.any(start != dest):
@@ -186,12 +202,14 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None):
                         raise SquareTrialFailure(str(exc)) from exc
             for tick in range(1, steps + 1):
                 u = tick / steps
-                if smooth:
+                if profile is not None:
+                    u = profile.fraction(u*profile.duration)
+                elif smooth:
                     u = u**3 * (10 + u * (-15 + 6*u))
                 q = start + (dest - start) * u
-                if round(float(world.current_time)*960)%32 == 0:
+                if round(float(world.current_time)*physics_hz)%ticks_per_frame == 0:
                     world.render()
-                if recording and round(float(world.current_time)*960)%32 == 0:
+                if recording and round(float(world.current_time)*physics_hz)%ticks_per_frame == 0:
                     readings = read_grip_sensors(sensors)
                     fingers = [v for side in ('left','right') for v in readings[side]['finger_contact_n']]
                     truth = evidence()
@@ -209,18 +227,26 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None):
                     if len(pose_batch) >= 32:
                         check_grasp_batch()
                     _, rounded = read_force_torque(robot, indices, 'HKVL-36A')
-                    recording.wrist.update(rounded,1/960)
+                    recording.wrist.update(rounded,1/physics_hz)
                 if check_bore:
-                    clearance = square_bore_clearance(pose(peg), pose(block), width)
+                    peg_now, block_now = pose(peg),pose(block)
+                    peak_block_drift_mm = max(peak_block_drift_mm,float(np.linalg.norm(block_now[:3,3]-initial_block))*1000)
+                    clearance = square_bore_clearance(peg_now,block_now,width)
                     if clearance is not None:
                         insertion_samples.append(clearance)
                         minimum_clearance_mm = min(minimum_clearance_mm,clearance) if minimum_clearance_mm is not None else clearance
                         if clearance < 0.:
                             raise SquareTrialFailure(f'square peg crossed the bore wall by {-clearance:.6f} mm')
-                if phase == 'insert' and force_tare is not None:
+                if phase in ('insert','probe') and force_tare is not None:
                     force_n = float(np.linalg.norm(np.asarray(rounded[:3]) - force_tare))
                     peak_force_n = max(peak_force_n, force_n)
-                    if force_n >= .5:
+                    if insertion_monitor is not None:
+                        height_mm = float((peg_now[:3,3]-block_now[:3,3]) @ block_now[:3,2])*1000
+                        reason = insertion_monitor.observe(float(world.current_time), height_mm, force_n)
+                        if reason:
+                            check_grasp_batch()
+                            raise InsertionInterrupted(reason,height_mm,force_n)
+                    elif force_n >= .5:
                         raise SquareTrialFailure(f'left wrist force above pre-contact tare reached {force_n:.4f} N')
 
         def apply_style():
@@ -233,17 +259,17 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None):
                 # Both halves use the approach speed bound, including the quintic peak.
                 t = max(delta['duration_s']/2.,1.875*abs(delta['dy_um'])*.001)
                 operator_event = {'kind':'lateral_adjustment', **delta}
-                move(shifted,math.ceil(t*960),smooth=True)
-                move(original,math.ceil(t*960),smooth=True)
+                move(shifted,math.ceil(t*physics_hz),smooth=True)
+                move(original,math.ceil(t*physics_hz),smooth=True)
             pause = style['pauses_s'].get(phase)
             if pause:
                 operator_event = {'kind':'pause','duration_s':pause}
-                move(q,math.ceil(pause*960))
+                move(q,math.ceil(pause*physics_hz))
             operator_event = None
 
         rows = {}
         def measure(name):
-            while round(world.current_time * 960) % 32:
+            while round(world.current_time * physics_hz) % ticks_per_frame:
                 move(q, 1)
             for _ in range(4):
                 world.render()
@@ -256,7 +282,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None):
                 active = [r for r in sensors['left', i].get_current_frame()['contacts']
                           if peg_path in (r['body0'], r['body1']) and np.linalg.norm(r['impulse']) > 0]
                 contacts.append([r['position'] for r in active])
-                forces.append(sum(float(np.linalg.norm(r['impulse'])) * 960 for r in active))
+                forces.append(sum(float(np.linalg.norm(r['impulse'])) * physics_hz for r in active))
             row = held_square(part, pose(finger)[:3, 0], contacts)
             row.update(sim_time_s=float(world.current_time), peg_origin_m=part[:3, 3].tolist(),
                        finger_force_N=forces)
@@ -267,21 +293,21 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None):
         q = target(.213, .0031)
         initial_robot = q.copy()
         apply_control_action(robot, indices, q.tolist())
-        move(q, 480)
+        move(q, physics_hz//2)
         initial = measure('settled')
-        randomization = dict(seed=seed,level=level,slot=slot,peg=peg_path,peg_reset=peg_reset,
+        randomization = dict(physics_hz=physics_hz,seed=seed,level=level,slot=slot,peg=peg_path,peg_reset=peg_reset,
                              block_reset=block_reset,lights=lighting,
                              finger_contact_model={'paths':contact_paths,'rest_um':1.5,'contact_um':3.},initial_pickup=solution,operator_style=style if not sensor_frames else None,schedule=plan,
                              data_origin='scripted_square_peg_simulation')
         recording = SquareRecording(out/'raw',STAGE_PATH,contract,'I03 方轴插入方孔 / square peg insertion',
-                                    error_config(),seed,randomization)
+                                    error_config(),seed,randomization,physics_hz=physics_hz)
         recording.applied = q.tolist()
         _, rounded = read_force_torque(robot,indices,'HKVL-36A')
-        recording.wrist.update(rounded,1/960)
+        recording.wrist.update(rounded,1/physics_hz)
         if sensor_frames:
             mark('sensor_check')
             probe = target(.2126,.0031)
-            move(probe, sensor_frames*32,smooth=True)
+            move(probe, sensor_frames*ticks_per_frame,smooth=True)
             result = {'trial_kind':'sensor_check','simulated_task_successes':0,'frames':recording.session.frame_count,
                       'seed':seed,'level':level,'slot':slot}
             check_grasp_batch()
@@ -291,7 +317,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None):
             (out/'sensor_check.json').write_text(json.dumps(result,indent=2))
             return True
         mark('free_approach')
-        move(target(.20431,.0031),math.ceil(1.875 * 8.69 / rng.uniform(2.5,4.) * 960),smooth=True)
+        move(target(.20431,.0031),0,cruise_s=8.69/rng.uniform(2.5,4.))
         apply_style()
         attempts = []
         home_center = center.copy()
@@ -303,21 +329,21 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None):
                 center[0] += planned_offset_mm*.001
                 operator_event = {'kind':'initial_pick_offset','dx_mm':planned_offset_mm}
             mark('pick_approach')
-            move(target(.2008,.0031),math.ceil(1.875 * abs(position(q)[2]-.2008)*1e3 / rng.uniform(.75,1.) * 960),smooth=True)
+            move(target(.2008,.0031),math.ceil(1.875 * abs(position(q)[2]-.2008)*1e3 / rng.uniform(.75,1.) * physics_hz),smooth=True)
             apply_style()
             mark('pick_descent')
-            move(target(.2005,.0031),math.ceil(1.875 * .3 / .25 * 960),smooth=True)
+            move(target(.2005,.0031),math.ceil(1.875 * .3 / .25 * physics_hz),smooth=True)
             mark('close')
-            move(target(.2005,jaw),math.ceil(1.875 * (3.1-jaw*1000)/.8*960),smooth=True)
-            move(q, 288)
+            move(target(.2005,jaw),math.ceil(1.875 * (3.1-jaw*1000)/.8*physics_hz),smooth=True)
+            move(q, round(.3*physics_hz))
             closed_key = 'closed' if attempt==0 else f'closed_retry{attempt}'
             lift_key = 'lifted' if attempt==0 else f'lifted_retry{attempt}'
             measure(closed_key)
             rise = 0.
             if rows[closed_key]['passed']:
                 mark('lift')
-                move(target(.2035,jaw),math.ceil(1.875 * 3./.9*960),smooth=True)
-                move(q, 192)
+                move(target(.2035,jaw),math.ceil(1.875 * 3./.9*physics_hz),smooth=True)
+                move(q,round(.2*physics_hz))
                 lifted = measure(lift_key)
                 rise = 1000 * (lifted - initial)
             picked = bool(2.8 <= rise <= 3.2 and lift_key in rows and rows[lift_key]['passed'])
@@ -337,14 +363,14 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None):
             mark('pick_retry')
             opened=q.copy()
             opened[6]=.0031
-            move(opened,math.ceil(1.875*(.0031-q[6])*1000/.8*960),smooth=True)
+            move(opened,math.ceil(1.875*(.0031-q[6])*1000/.8*physics_hz),smooth=True)
             retreat=q.copy()
             retreat[:3] += np.linalg.solve(jac,[0,0,.001])
-            move(retreat,math.ceil(1.875/.8*960),smooth=True)
+            move(retreat,math.ceil(1.875/.8*physics_hz),smooth=True)
             center[:2] = part[:2] + offset
             above=target(.20431,.0031)
             retreat_mm=np.linalg.norm(position(above)-position(q))*1000
-            move(above,max(32,math.ceil(1.875*retreat_mm/.8*960)),smooth=True)
+            move(above,max(ticks_per_frame,math.ceil(1.875*retreat_mm/.8*physics_hz)),smooth=True)
         result = dict(drive_limit_per_finger_N=drive_limit_n, peg=peg_path, commanded_lift_mm=3.,
                       measured_lift_mm=rise, phases=rows, pick_attempts=attempts, passed=picked)
         (out / 'pickup.json').write_text(json.dumps(result, indent=2, allow_nan=False))
@@ -359,8 +385,8 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None):
                     lo, hi = JOINT_LIMITS[name]
                     if not lo <= value <= hi:
                         raise ValueError(f'{name} target beyond travel')
-                steps = max(32, math.ceil(1.875 * np.linalg.norm(delta) * 1000 / speed_mm_s * 960))
-                move(dest, steps, smooth=True, check_bore=check_bore)
+                seconds = np.linalg.norm(delta)*1000/speed_mm_s
+                move(dest,0,check_bore=check_bore,cruise_s=seconds)
             lifted_xyz = pose(peg)[:3, 3].copy()
             safe_z = .210
             mark('carry')
@@ -370,36 +396,119 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None):
             align_part([*midpoint, safe_z], rng.uniform(2.,4.))
             operator_event = None
             align_part([*initial_block[:2], safe_z], rng.uniform(2.,4.))
-            # A square has four equivalent face pairings. Correct measured yaw in free space.
-            relative = pose(block)[:3, :3].T @ pose(peg)[:3, :3]
-            angle = (math.atan2(relative[1, 0], relative[0, 0]) + math.pi / 4) % (math.pi / 2) - math.pi / 4
-            dest = q.copy()
-            dest[4] -= angle
-            if not JOINT_LIMITS[CONTROL_ORDER[4]][0] <= dest[4] <= JOINT_LIMITS[CONTROL_ORDER[4]][1]:
-                raise ValueError('peg orientation cannot be aligned within the yaw-stage travel')
-            dest[:3] += np.linalg.solve(jac, position(q) - position(dest))
-            move(dest, max(64, math.ceil(1.875 * abs(math.degrees(angle)) / .5 * 960)), smooth=True)
-            align_part(initial_block + [0., 0., .006], 2.5)
+            def orient_held_square():
+                measured = np.asarray(get_control_state(robot,get_dof_names(robot)))
+                try:
+                    goal = square_alignment_target(measured,base,pose(peg),pose(block))
+                except ValueError as exc:
+                    raise SquareTrialFailure(str(exc)) from exc
+                # Add a measured correction to the existing command, preserving the injection and jaw preload.
+                dest = q.copy()
+                dest[:6] += goal[:6] - measured[:6]
+                turn_deg = np.linalg.norm(np.degrees(goal[3:6]-measured[3:6]))
+                tip_distance_mm = np.linalg.norm(position(dest)-position(q))*1000
+                duration = 1.875 * max(turn_deg/.5,tip_distance_mm/.8)
+                move(dest,max(2*ticks_per_frame,math.ceil(duration*physics_hz)),smooth=True)
+                move(q,physics_hz//6)
+
+            def above_block(height_m):
+                current = pose(block)
+                return current[:3,3] + current[:3,2]*height_m
+
+            orient_held_square()
+            align_part(above_block(.006), 2.5)
             mark('approach_bore')
-            align_part(initial_block + [0., 0., .0032], .8)
+            align_part(above_block(.0032), .8)
             mark('align')
+            approach_checks = []
+            def check_entry():
+                nonlocal operator_event
+                for correction in range(3):
+                    move(q,round(.2*physics_hz))
+                    margin = axial_sweep_clearance(pose(peg),pose(block),width)
+                    approach_checks.append({'sim_time_s':float(world.current_time),'predicted_wall_gap_mm':margin})
+                    if margin is not None and margin > 0.:
+                        return
+                    if correction == 2:
+                        raise SquareTrialFailure(f'square bore approach has no clear axial stroke: {margin} mm')
+                    operator_event = {'kind':'precontact_correction','attempt':correction+1}
+                    orient_held_square()
+                    align_part(above_block(.0032),.25)
+                    operator_event = None
+
+            check_entry()
             measure('aligned')
             apply_style()
-            move(q, 192)
-            # The previous stationary dwell is in the same wrist orientation with the peg held.
+            move(q,round(.2*physics_hz))
             force_tare = np.asarray(read_force_torque(robot, indices, 'HKVL-36A')[1][:3])
-            mark('insert')
-            align_part(initial_block + [0., 0., .00004], .18, check_bore=True)
-            move(q, 320, check_bore=True)
+            if plan.get('retry_insert') or plan.get('correction_demo'):
+                low,high = (1.5,3.) if plan.get('retry_insert') else (1.,2.)
+                dx_mm = rng.choice((-1,1))*rng.uniform(low,high)*(4.-width)
+                block_frame = pose(block)
+                lateral = block_frame[:3,0]*(dx_mm*.001)
+                operator_event = {'kind':'planned_entry_offset','dx_mm':dx_mm}
+                mark('probe')
+                align_part(above_block(.0032)+lateral,.20)
+                # Approach the solid rim from above. Keep the lowest peg corner on the free side.
+                part, seat = pose(peg),pose(block)
+                relative = seat[:3,:3].T @ part[:3,:3]
+                corner_depth = .5*width*.001*np.abs(relative[2,:2]).sum()
+                align_part(above_block(.003003+corner_depth)+lateral,.15,check_bore=True)
+                move(q,physics_hz,check_bore=True)
+                probe_load = float(np.linalg.norm(np.asarray(read_force_torque(robot,indices,'HKVL-36A')[1][:3])-force_tare))
+                predicted = axial_sweep_clearance(pose(peg),pose(block),width)
+                if predicted is not None and predicted < 0:
+                    insertion_attempts.append(dict(kind='precontact_correction',requested_dx_mm=dx_mm,
+                                                   predicted_wall_gap_mm=predicted,measured_wrist_change_N=probe_load))
+                operator_event = {'kind':'withdraw_and_recenter','dx_mm':dx_mm}
+                part,seat = pose(peg),pose(block)
+                backoff = .0003 if plan.get('retry_insert') else .0001
+                align_part(part[:3,3]+seat[:3,2]*backoff,.18,check_bore=True)
+                align_part(above_block(.0032),.20,check_bore=True)
+                operator_event = None
+                mark('align')
+                check_entry()
+            for attempt in range(3):
+                entry_peg = pose(peg)[:3,3]
+                entry_block = pose(block)
+                normal = entry_block[:3,2]
+                height = (entry_peg-entry_block[:3,3]) @ normal
+                force_tare = np.asarray(read_force_torque(robot, indices, 'HKVL-36A')[1][:3])
+                insertion_monitor = InsertionMonitor(float(world.current_time),float(height)*1000)
+                mark('insert')
+                try:
+                    align_part(entry_peg+normal*(.00004-height),.18,check_bore=True)
+                    insertion_monitor = None
+                    move(q,physics_hz//3,check_bore=True)
+                    insertion_attempts.append(dict(kind='completed_stroke',attempt=attempt+1))
+                    break
+                except InsertionInterrupted as stop:
+                    insertion_monitor = None
+                    insertion_attempts.append(dict(kind='interrupted_stroke',attempt=attempt+1,**stop.reading))
+                    if attempt == 2:
+                        raise SquareTrialFailure(f'exhausted square insertion retries: {stop}') from stop
+                    operator_event = {'kind':'insertion_retry','attempt':attempt+2,**stop.reading}
+                    mark('withdraw')
+                    part,seat = pose(peg),pose(block)
+                    height = (part[:3,3]-seat[:3,3]) @ seat[:3,2]
+                    # Withdraw axially until the bottom clears the entrance before moving laterally.
+                    lift = max(.0003,.0032-height)
+                    align_part(part[:3,3]+seat[:3,2]*lift,.18,check_bore=True)
+                    align_part(above_block(.0032),.20,check_bore=True)
+                    operator_event = None
+                    mark('align')
+                    check_entry()
+            result['precontact_alignment'] = approach_checks
+            result['insertion_attempts'] = insertion_attempts
             measure('inserted')
             dest = q.copy()
             mark('release')
             dest[6] = .0033
-            move(dest, math.ceil(1.875*(.0033-q[6])*1000/.8*960), smooth=True, check_bore=True)
+            move(dest, math.ceil(1.875*(.0033-q[6])*1000/.8*physics_hz), smooth=True, check_bore=True)
             dest = q.copy()
             dest[:3] += np.linalg.solve(jac, [0, 0, .010])
             mark('retreat')
-            move(dest, 5760, smooth=True, check_bore=True)
+            move(dest,6*physics_hz, smooth=True, check_bore=True)
             measure('released')
             block_end, peg_end = pose(block), pose(peg)
             axial_error = float((block_end[:3, :3].T @ (peg_end[:3, 3] - block_end[:3, 3]))[2]) * 1000
@@ -407,21 +516,27 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None):
             result.update(bottom_error_mm=axial_error, block_drift_mm=drift,
                           minimum_wall_clearance_mm=min(insertion_samples) if insertion_samples else None)
             result['passed'] = bool(insertion_samples and abs(axial_error)<.1 and drift<.2 and
-                                    not rows['released']['bilateral'])
+                                    max(rows['released']['finger_force_N']) <= 1e-5)
             if result['passed']:
                 mark('return_home')
                 # First regain the empty pregrasp height, then traverse above the tray.
                 travel_z = q.copy()
                 travel_z[:3] += np.linalg.solve(jac, [0, 0, max(0.,position(initial_robot)[2]-position(q)[2])])
                 dz_s = abs(position(travel_z)[2]-position(q)[2]) * 1000 / 3.
-                move(travel_z, max(32, math.ceil(1.875 * dz_s * 960)), smooth=True, check_bore=True)
+                move(travel_z, max(ticks_per_frame, math.ceil(1.875 * dz_s * physics_hz)), smooth=True, check_bore=True)
                 distance_mm = np.linalg.norm(position(initial_robot)-position(q))*1000
                 rotation_deg = np.max(np.abs(np.degrees(initial_robot[3:6]-q[3:6])))
                 jaw_mm = abs(initial_robot[6]-q[6])*1000
-                move(initial_robot, max(32, math.ceil(1.875 * max(distance_mm/3.5,rotation_deg/2.,jaw_mm/.75)*960)),
-                     smooth=True, check_bore=True)
-                move(q, 320, check_bore=True)
-        result.update(phase_times_s=phase_stamps,maximum_workpiece_speed_m_s=max_speed,
+                move(initial_robot,0,cruise_s=max(distance_mm/3.5,rotation_deg/2.,jaw_mm/.75),check_bore=True)
+                move(q,physics_hz//3, check_bore=True)
+                final_block,final_peg = pose(block),pose(peg)
+                final_offset = final_block[:3,:3].T @ (final_peg[:3,3]-final_block[:3,3])
+                final_wall = square_bore_clearance(final_peg,final_block,width)
+                result.update(final_seated_height_mm=float(final_offset[2])*1000,
+                              maximum_block_drift_mm=peak_block_drift_mm,final_wall_clearance_mm=final_wall)
+                result['passed'] = bool(abs(final_offset[2]) < .0001 and peak_block_drift_mm<.2
+                                        and final_wall is not None and final_wall>=0.)
+        result.update(phase_times_s=phase_stamps,phase_history=phase_history,maximum_workpiece_speed_m_s=max_speed,
                       trial_kind='recording_commissioning',counted_as_accepted_demonstration=False)
         from micromani_square_trajectory import audit
         check_grasp_batch()
@@ -432,6 +547,8 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None):
         result['trajectory_audit'] = trajectory
         result['peak_wrist_force_above_tare_physics_N'] = peak_force_n if force_tare is not None else None
         result['fail_reasons'] = trajectory['fail_reasons'].copy()
+        if peak_force_n >= .5:
+            result['fail_reasons'].append('physics_wrist_force_limit')
         if not result['passed']:
             result['fail_reasons'].append('physical_pickup_or_seating')
         result['passed'] = not result['fail_reasons']
@@ -441,7 +558,8 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None):
     except SquareTrialFailure as failure:
         result = dict(trial_kind='recording_commissioning', counted_as_accepted_demonstration=False,
                       passed=False, fail_reasons=[str(failure)], sim_time_s=float(world.current_time),
-                      phase_times_s=phase_stamps, phases=rows, peak_wrist_force_above_tare_physics_N=peak_force_n,
+                      phase_times_s=phase_stamps,phase_history=phase_history, phases=rows, insertion_attempts=insertion_attempts,
+                      peak_wrist_force_above_tare_physics_N=peak_force_n,
                       minimum_wall_clearance_mm=minimum_clearance_mm,
                       finger_mesh_physics_steps=mesh_steps, finger_mesh_intersections=mesh_hits)
         recording.finish(False,result)
@@ -469,5 +587,6 @@ if __name__ == '__main__':
     parser.add_argument('--seed',type=int,required=True)
     parser.add_argument('--sensor-frames', type=int, default=0, help='commission five camera streams without running an insertion')
     parser.add_argument('--schedule', type=Path, help='T3 schedule with the exact seed and pocket')
+    parser.add_argument('--physics-hz', type=int, choices=(960,1920), default=960)
     args=parser.parse_args()
-    sys.exit(0 if main(args.out,args.drive_limit_n,args.level,args.slot,args.seed,args.sensor_frames,args.schedule) else 1)
+    sys.exit(0 if main(args.out,args.drive_limit_n,args.level,args.slot,args.seed,args.sensor_frames,args.schedule,args.physics_hz) else 1)

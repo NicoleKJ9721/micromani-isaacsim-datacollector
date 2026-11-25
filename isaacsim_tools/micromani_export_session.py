@@ -64,6 +64,17 @@ def publish_export(staging, output, overwrite):
     return str(backup)
 
 
+def numeric_features(row, contract):
+    left,right = contract.force_to_dataset(row['observation_force_torque'])
+    values = {'observation.state':contract.to_dataset(row['observation_state']),
+              'action':contract.to_dataset(row['action']),
+              'observation.force_left':left, 'observation.force_right':right}
+    if 'observation_grip_force' in row:
+        by_side = dict(zip(('left','right'),row['observation_grip_force']))
+        values['observation.grip_force'] = [by_side[s] for s in contract.sides]
+    return {key:np.asarray(vector,dtype=np.float32) for key,vector in values.items()}
+
+
 def export_session(root, output, repo_id, *, image_dtype='image', overwrite=False):
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
     root=Path(root).resolve(); output=Path(output).resolve()
@@ -92,16 +103,10 @@ def export_session(root, output, repo_id, *, image_dtype='image', overwrite=Fals
             image_writer_processes=0,image_writer_threads=len(contract.camera_keys),metadata_buffer_size=1)
         for folder,rows in prepared:
             for row in rows:
-                left,right=contract.force_to_dataset(row['observation_force_torque'])
-                frame={'observation.state':np.asarray(contract.to_dataset(row['observation_state']),dtype=np.float32),
-                       'action':np.asarray(contract.to_dataset(row['action']),dtype=np.float32),
-                       'observation.force_left':np.asarray(left,dtype=np.float32),
-                       'observation.force_right':np.asarray(right,dtype=np.float32),'task':metadata['task']}
+                frame = numeric_features(row,contract)
+                frame['task'] = metadata['task']
                 for camera,key in contract.camera_keys.items():
                     with Image.open(folder/row['images'][camera]) as img: frame[key]=np.array(img)
-                if include_grip:
-                    g=dict(zip(('left','right'),row['observation_grip_force']))
-                    frame['observation.grip_force']=np.asarray([g[side] for side in contract.sides],dtype=np.float32)
                 dataset.add_frame(frame)
             dataset.save_episode(parallel_encoding=False)
         dataset.finalize(); dataset=None
@@ -123,11 +128,14 @@ def export_session(root, output, repo_id, *, image_dtype='image', overwrite=Fals
         for _,rows in prepared:
             for row in rows:
                 sample=loaded[offset]; offset+=1
-                np.testing.assert_allclose(np.asarray(sample['action']),contract.to_dataset(row['action']),rtol=1e-6,atol=1e-5)
+                for key, vector in numeric_features(row,contract).items():
+                    np.testing.assert_array_equal(np.asarray(sample[key]),vector,err_msg=f'frame {offset-1}: {key}')
                 for camera,key in contract.camera_keys.items():
                     h,w,c=contract.camera_shapes[camera]
                     if tuple(sample[key].shape)!=(c,h,w): raise RuntimeError(f'reloaded image shape mismatch: {key}')
         report={'frames':expected,'episodes':len(episodes),'reload_verified':True,'source':'isaac_sim'}
+        report['verified_numeric_features'] = list(numeric_features(prepared[0][1][0],contract))
+        report['decoded_camera_images'] = expected * len(contract.camera_keys)
         (staging/'micromani_validation.json').write_text(json.dumps(report,indent=2))
         backup = publish_export(staging, output, overwrite)
         if backup is not None:

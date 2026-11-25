@@ -45,3 +45,21 @@ class SquareRecordingTests(unittest.TestCase):
             self.assertNotIn('peg_pose_m',row)
             self.assertIn('peg_pose_m',json.loads((folder/'expert.jsonl').read_text()))
             self.assertEqual(json.loads((dest/'session.json').read_text())['episodes'][0]['outcome'],'unlabeled')
+
+
+class SquareClockTests(unittest.TestCase):
+    def test_latency_stays_two_camera_frames_at_1920hz(self):
+        with tempfile.TemporaryDirectory() as temp:
+            contract=SimContract(config(),microscope=microscope(),wrist_lowpass=True)
+            job=SquareRecording(Path(temp)/'raw',Path(__file__),contract,'square',errors(),30001,{},
+                                physics_hz=1920)
+            start=list(DEFAULT_HOME_ACTION); later=start.copy();later[0]+=.0001
+            job.applied=start
+            try:
+                for _ in range(128):
+                    job.drive(later)
+                    self.assertEqual(job.applied,start)
+                job.drive(later)
+                self.assertEqual(job.applied,later)
+            finally:
+                job.interrupt('clock test')

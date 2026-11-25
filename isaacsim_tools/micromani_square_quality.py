@@ -22,20 +22,36 @@ def square_bore_clearance(peg_pose, block_pose, width_mm):
     """Signed minimum wall clearance in mm over the occupied depth, including tilt and yaw."""
     rotation = block_pose[:3, :3].T @ peg_pose[:3, :3]
     offset = block_pose[:3, :3].T @ (peg_pose[:3, 3] - block_pose[:3, 3]) * 1000
+    return _clipped_clearance(rotation, offset, width_mm, 0., 3.)
+
+
+def _clipped_clearance(rotation, offset, width_mm, low_z, high_z):
     half = width_mm / 2
     local = np.array(list(itertools.product((-half, half), (-half, half), (0., 5.))))
     vertices = local @ rotation.T + offset
-    overlap = list(vertices[(vertices[:, 2] >= 0) & (vertices[:, 2] <= 3)])
+    overlap = list(vertices[(vertices[:, 2] >= low_z) & (vertices[:, 2] <= high_z)])
     for index, vertex in enumerate(vertices):
         for bit in (1, 2, 4):
             other = index ^ bit
             if other <= index:
                 continue
             edge = vertices[other] - vertex
-            for boundary in (0., 3.):
+            for boundary in (low_z, high_z):
                 if min(vertex[2], vertices[other, 2]) < boundary < max(vertex[2], vertices[other, 2]):
                     overlap.append(vertex + edge * ((boundary - vertex[2]) / edge[2]))
     return float(2 - np.abs(np.asarray(overlap)[:, :2]).max()) if overlap else None
+
+
+def axial_sweep_clearance(peg_pose, block_pose, width_mm, seat_gap_mm=.04):
+    """Minimum lateral wall gap along a straight downward stroke in the block frame."""
+    rotation = block_pose[:3,:3].T @ peg_pose[:3,:3]
+    offset = block_pose[:3,:3].T @ (peg_pose[:3,3]-block_pose[:3,3]) * 1000
+    travel = offset[2]-seat_gap_mm
+    if travel < 0:
+        raise ValueError('square peg is already below the planned seating height')
+    offset[2] = seat_gap_mm
+    # A point in this final-pose slab crosses the bore's 0..3 mm wall at some time during the stroke.
+    return _clipped_clearance(rotation, offset, width_mm, -travel, 3.)
 
 
 def configure_square_finger_contacts(stage):

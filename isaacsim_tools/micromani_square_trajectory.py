@@ -70,6 +70,7 @@ def audit(directory, microscope):
     limits = {'free_approach':4, 'pick_approach':1, 'pick_descent':.3, 'close':.3,
               'lift':1, 'carry':4, 'approach_bore':1, 'align':.3, 'insert':.2, 'release':.3,
               'retreat':4, 'return_home':4, 'probe':.3, 'withdraw':.2, 'pick_retry':1.}
+    measured_tcp = 'tcp_pose_m' in truth[0]
     phases = set()
     speed, angular, jaw = {}, {}, {}
     ref = prev = None
@@ -91,7 +92,11 @@ def audit(directory, microscope):
         phases.add(phase)
         peg, block, finger = [np.asarray(t[k]) for k in ('peg_pose_m','block_pose_m','finger_pose_m')]
         measured = f['measured_state']
-        tip = tcp(measured, 'left')
+        if ('tcp_pose_m' in t) != measured_tcp:
+            raise ValueError(f'inconsistent TCP pose source at frame {i}')
+        tip = np.asarray(t['tcp_pose_m']) if measured_tcp else tcp(measured, 'left')
+        if tip.shape != (4,4) or not np.isfinite(tip).all():
+            raise ValueError(f'invalid TCP pose at frame {i}')
         if prev is not None:
             dt = stamp - prev['stamp']
             if abs(dt - 1/30) > 1e-4:
@@ -146,6 +151,7 @@ def audit(directory, microscope):
         'square_wall': min_wall is not None and min_wall >= 0,
         'microscope_framing': bool(view and insertion_in_frame)}
     return dict(frame_count=len(frames), duration_s=duration, sample_hz=30, checks=checks,
+                tcp_source='rigid_body' if measured_tcp else 'measured_joint_fk',
                 fail_reasons=[key for key,passed in checks.items() if not passed],
                 speed_by_phase_mm_s=speed, angular_by_phase_deg_s=angular, jaw_by_phase_mm_s=jaw,
                 maximum_part_speed_m_s=max_part_speed, slip_mm=max_slip if moving_with_grip else None,

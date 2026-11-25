@@ -12,8 +12,7 @@ def observed_events(frames, quality):
                  preventive_corrections=0,pauses=0,lateral_adjustments=0,witnesses=[])
     withdrawal=None
     previous=None
-    saw_close=False
-    pickup_pending=False
+    last_close=retry_from=widest=close_start=None
     insertion_pending=None
     for frame in frames:
         info=frame.get('operator_event') or {}
@@ -39,18 +38,28 @@ def observed_events(frames, quality):
                 withdrawal=None
         elif phase not in ('probe','align'):
             withdrawal=None
+        if 'reported_jaw_gap_mm' in frame:
+            gap=(frame['reported_jaw_gap_mm'],frame['measured_jaw_gap_mm'])
+            if phase=='pick_retry' and (previous is None or previous[0]!='pick_retry'):
+                retry_from=last_close
+                widest=gap
+            if retry_from is not None and phase!='close':
+                widest=max(widest,gap)
+            if phase=='close':
+                if previous is None or previous[0]!='close':
+                    close_start=gap
+                if (retry_from is not None and widest[0]>retry_from[0] and widest[1]>retry_from[1]
+                        and gap[0]<close_start[0] and gap[1]<close_start[1]):
+                    summary['pickup_retries']+=1
+                    summary['witnesses'].append(dict(kind='repeated_close',frame=frame['frame_index'],
+                        time_s=frame['sim_time_s'],first_close_mm=retry_from[1],reopened_mm=widest[1],
+                        second_close_start_mm=close_start[1],second_close_mm=gap[1]))
+                    retry_from=None
+                last_close=gap
         if signature==previous:
             continue
         previous=signature
         witness=dict(frame=frame['frame_index'],time_s=frame['sim_time_s'])
-        if phase=='pick_retry' and saw_close:
-            pickup_pending=True
-        if phase=='close':
-            if pickup_pending:
-                summary['pickup_retries']+=1
-                summary['witnesses'].append(dict(kind='repeated_close',**witness))
-            saw_close=True
-            pickup_pending=False
         if phase=='withdraw' and kind=='insertion_retry':
             evidence=interruptions.get(info['attempt']-1)
             if evidence and evidence['reason']==info['reason']:
@@ -68,5 +77,13 @@ def observed_events(frames, quality):
 
 
 def recorded_events(directory, quality):
-    with (directory/'expert.jsonl').open() as source:
-        return observed_events((json.loads(line) for line in source),quality)
+    def paired_frames():
+        with (directory/'expert.jsonl').open() as expert, (directory/'frames.jsonl').open() as public:
+            for a,b in zip(expert,public,strict=True):
+                truth,sensors=json.loads(a),json.loads(b)
+                if truth['frame_index']!=sensors['frame_index'] or abs(truth['sim_time_s']-sensors['simulation_time'])>1e-6:
+                    raise ValueError('unpaired square behaviour record')
+                truth['reported_jaw_gap_mm']=2000*sensors['observation_state'][6]
+                truth['measured_jaw_gap_mm']=2000*sensors['measured_state'][6]
+                yield truth
+    return observed_events(paired_frames(),quality)

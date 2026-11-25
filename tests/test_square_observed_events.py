@@ -38,6 +38,17 @@ class ObservedEventsTests(unittest.TestCase):
         self.assertEqual(observed_events([begin,raised,jammed],{})['preventive_corrections'],0)
         self.assertEqual(observed_events([begin,at(2,'align',None,0.,3.006)],{})['preventive_corrections'],0)
 
+    def test_repeated_close_requires_measured_reopening_and_closing(self):
+        phases=['close','pick_retry','pick_approach','close','close','close']
+        def run(gaps):
+            frames=[dict(row(i,p),reported_jaw_gap_mm=g,measured_jaw_gap_mm=g) for i,(p,g) in enumerate(zip(phases,gaps))]
+            return observed_events(frames,{})
+        self.assertEqual(run([4.9,4.9,6.2,6.2])['pickup_retries'],0)
+        self.assertEqual(run([4.9,4.9,4.9,4.9,4.8])['pickup_retries'],0)
+        result=run([4.9,4.9,6.2,6.2,6.0,5.8])
+        self.assertEqual(result['pickup_retries'],1)
+        self.assertEqual(result['witnesses'][0]['frame'],4)
+
     def test_requires_reentry_after_a_measured_interruption(self):
         frames=[row(0,'close'),row(1,'pick_retry','retry_pick'),row(2,'pick_approach'),
                 row(3,'close'),row(4,'insert'),row(5,'withdraw','insertion_retry',reason='stalled',attempt=2),
@@ -45,7 +56,7 @@ class ObservedEventsTests(unittest.TestCase):
         quality={'insertion_attempts':[{'kind':'interrupted_stroke','attempt':1,'reason':'stalled',
                                         'height_mm':1.2,'force_N':.02}]}
         events=observed_events(frames,quality)
-        self.assertEqual(events['pickup_retries'],1)
+        self.assertEqual(events['pickup_retries'],0)
         self.assertEqual(events['insertion_retries'],1)
         self.assertEqual(events['force_triggered_corrections'],0)
         self.assertEqual(observed_events(frames[:-1],quality)['insertion_retries'],0)

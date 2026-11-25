@@ -1,6 +1,7 @@
 """Offline physics QA, privileged fixture setup. Never exposed to the assembly agent."""
 from pathlib import Path
 import os
+import sys
 ROOT=Path(__file__).resolve().parents[2]
 QA=Path(os.environ.get('MICROMANI_QA_OUTPUT',str(ROOT/'outputs/physics_qa')))
 (QA/'work').mkdir(parents=True,exist_ok=True)

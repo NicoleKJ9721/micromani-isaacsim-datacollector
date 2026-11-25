@@ -21,7 +21,8 @@ def parse_args():
     p.add_argument('--out', default=str(ROOT / 'outputs/microscope_check'))
     p.add_argument('--azimuths', default='-90,-60,-120,90')
     p.add_argument('--body-radius-m', type=float, default=0.025, help='显微镜机身近似圆柱半径')
-    p.add_argument('--body-length-m', type=float, default=0.15, help='物镜前端往后的机身长度')
+    p.add_argument('--body-length-m', type=float, default=0.25, help='物镜前端往后的机身长度')
+    p.add_argument('--insert-depth-m', type=float, default=0.00139, help='金腔封底端插入套筒孔的深度；两件共轴摆在对准点上')
     p.add_argument('--target-shift-m', default='0,0,0', help='在 TCP 中点基础上微调对准点 (x,y,z)')
     return p.parse_args()
 
@@ -62,8 +63,11 @@ def main():
         traj, q = trajectory()
         tcps = {s: (base @ tcp(q, s))[:3, 3] for s in ('left', 'right')}
         target = (tcps['left'] + tcps['right']) / 2 + np.array([float(v) for v in args.target_shift_m.split(',')])
-        # 零件运动学固定在两侧 TCP，轴线沿 X：金腔封底朝套筒（右），套筒轴线同向。
-        parts = {'/World/TableParts/gold_cavity_1': (tcps['left'], -90.), '/World/TableParts/sleeve_1': (tcps['right'], 90.)}
+        # 两件共轴摆在对准点上，轴线沿 X：套筒孔口（物料台上朝上的一端）朝 -X，金腔封底端朝 +X 插入孔口 insert_depth。
+        # 物料台上：套筒原点在轴线中点、孔口在 +1.5 mm；金腔原点在开口端、封底端在下方 2.492 mm。
+        tx = np.array([1., 0., 0.])
+        parts = {'/World/TableParts/gold_cavity_1': (target + tx * (args.insert_depth_m - 2.492e-3), -90.),
+                 '/World/TableParts/sleeve_1': (target + tx * 1.5e-3, -90.)}
         cache = UsdGeom.XformCache()
         for path, (pos, ang) in parts.items():
             prim = stage.GetPrimAtPath(path)

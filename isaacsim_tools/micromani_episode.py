@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import math
 from pathlib import Path
-from micromani_sim_contract import finite_vector, validate_action, CAMERA_KEYS
+from micromani_sim_contract import finite_vector, validate_action
 from micromani_grip_sensing import gripping_force
 
 
@@ -32,17 +32,18 @@ class EpisodeSession:
         tmp.write_text(json.dumps(self.data,ensure_ascii=False,indent=2,allow_nan=False))
         tmp.replace(self.root/'session.json')
 
-    def start(self):
+    def start(self, extra=None):
         if self.closed or self.active is not None: raise RuntimeError('finish/discard current episode before starting')
         index=len(self.data['episodes'])
         self.active={'index':index,'directory':f'episode_{index:06d}','status':'recording','frames':0,
                      'outcome':'unlabeled','dataContract':self.contract.metadata()}
+        if extra: self.active.update(extra)
         (self.root/self.active['directory']).mkdir()
         self.data['episodes'].append(self.active)
         self.frame_count=0; self.last_time=None
         self._persist()
 
-    def append(self, *, sim_time, state, action, force, images, source_times, action_time, action_source, grip_force=None, finger_contact_n=None):
+    def append(self, *, sim_time, state, action, force, images, source_times, action_time, action_source, grip_force=None, finger_contact_n=None, measured_state=None):
         if self.active is None or self.active['status']!='recording': raise RuntimeError('episode is not recording')
         state=finite_vector(state,14); action=validate_action(action); force=finite_vector(force,12)
         if not math.isfinite(sim_time) or not math.isfinite(action_time) or action_time>sim_time+1e-8:
@@ -50,8 +51,9 @@ class EpisodeSession:
         if not action_source: raise ValueError('action source required')
         if self.last_time is not None and abs(sim_time-self.last_time-1/self.fps)>1e-6:
             raise ValueError('simulation time gap or rewind; discard interrupted episode')
-        required={'state','force',*CAMERA_KEYS}
-        if set(source_times)!=required or set(images)!=set(CAMERA_KEYS): raise ValueError('missing source')
+        cameras=self.contract.camera_keys
+        required={'state','force',*cameras}
+        if set(source_times)!=required or set(images)!=set(cameras): raise ValueError('missing source')
         if any(not math.isfinite(t) or abs(t-sim_time)>1e-6 for t in source_times.values()):
             raise ValueError('sources must belong to the same simulation step')
         self.contract.to_dataset(state); self.contract.to_dataset(action)
@@ -67,6 +69,9 @@ class EpisodeSession:
             if min(grip) < 0:
                 raise ValueError('negative gripping force')
             contact_fields['observation_grip_force'] = grip
+        if measured_state is not None:
+            # 注入误差后的实际关节位置：只作追溯真值，导出时不进入 observation.state。
+            contact_fields['measured_state']=finite_vector(measured_state,14)
         directory=self.root/self.active['directory']; paths={}
         for name,content in images.items():
             if not isinstance(content,bytes) or not content: raise ValueError('empty image')

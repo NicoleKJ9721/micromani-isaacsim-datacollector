@@ -32,13 +32,13 @@ class CameraPreview:
         self.last_attempt=now
         from PIL import Image
         from micromani_record_session import camera_sample
-        samples={name:camera_sample(camera) for name,camera in cameras.items()}
+        samples={name:camera_sample(camera,None) for name,camera in cameras.items()}
         stamps={name:stamp for name,(_,stamp) in samples.items()}
         if stamps==self.last_stamps:return
         images={}
         for name,(rgb,stamp) in samples.items():
             buf=io.BytesIO();Image.fromarray(rgb).save(buf,format='JPEG',quality=90)
-            images[name]={'jpeg':base64.b64encode(buf.getvalue()).decode('ascii'),'render_time':stamp,'width':640,'height':480,'sample_rate_hz':getattr(cameras[name],'get_frequency',lambda:None)()}
+            images[name]={'jpeg':base64.b64encode(buf.getvalue()).decode('ascii'),'render_time':stamp,'width':int(rgb.shape[1]),'height':int(rgb.shape[0]),'sample_rate_hz':getattr(cameras[name],'get_frequency',lambda:None)()}
         self.sequence+=1
         payload={'sequence':self.sequence,'published_at':time.time(),'simulation_time':float(sim_time),'cameras':images}
         self.payload=json.dumps(payload,separators=(',',':')).encode()

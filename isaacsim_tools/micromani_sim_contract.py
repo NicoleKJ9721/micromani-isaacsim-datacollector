@@ -5,12 +5,17 @@ import math
 from micromani_lerobot_schema import CONTROL_ORDER, JOINT_LIMITS
 
 LEGACY_VERSION = 'micromani.sim.operator_sides.v1'
-VERSION = 'micromani.sim.operator_sides.v3'
+V3_VERSION = 'micromani.sim.operator_sides.v3'
+VERSION = 'micromani.sim.operator_sides.v4'
 CAMERA_KEYS = {'left_wrist': 'observation.images.wrist_left',
                'right_wrist': 'observation.images.wrist_right', 'global': 'observation.images.global'}
+# v4 新增显微成像单元：整幅缩小图 + 原分辨率局部图。
+MICRO_KEYS = {'microscope': 'observation.images.micro', 'microscope_roi': 'observation.images.micro_roi'}
+BASE_SHAPE = (480, 640, 3)
 TRANSLATION_NAMES = ('x_um', 'y_um', 'z_um')
 ROTATION_NAMES = {
     LEGACY_VERSION: ('roll_mdeg', 'pitch_mdeg', 'yaw_mdeg'),
+    V3_VERSION: ('rx_mdeg', 'rz_mdeg', 'ry_mdeg'),
     VERSION: ('rx_mdeg', 'rz_mdeg', 'ry_mdeg'),
 }
 
@@ -32,10 +37,24 @@ def validate_action(values):
 
 
 class SimContract:
-    def __init__(self, config, *, version=VERSION):
+    def __init__(self, config, *, version=VERSION, microscope=None):
         if version not in ROTATION_NAMES:
             raise ValueError(f'unsupported simulation contract {version!r}')
         self.version = version
+        self.camera_keys = dict(CAMERA_KEYS)
+        self.camera_shapes = {name: BASE_SHAPE for name in CAMERA_KEYS}
+        self.microscope = None
+        if version == VERSION:
+            if not isinstance(microscope, dict): raise ValueError('v4 contract requires the microscope configuration')
+            from micromani_microscope import geometry
+            geo = geometry(microscope)
+            self.microscope = copy.deepcopy(microscope)
+            self.camera_keys.update(MICRO_KEYS)
+            for name in MICRO_KEYS:
+                w, h = geo[name]['resolution']
+                self.camera_shapes[name] = (h, w, 3)
+        elif microscope is not None:
+            raise ValueError(f'{version} has no microscope cameras')
         axes = (*TRANSLATION_NAMES, *ROTATION_NAMES[version], 'gripper_gap_mm')
         self.state_names = [f'{side}_{axis}' for side in ('left', 'right') for axis in axes]
         self.config = copy.deepcopy(config)
@@ -55,6 +74,18 @@ class SimContract:
         self.sides = [side, 'left' if side == 'right' else 'right']
 
     def metadata(self):
+        out = self._base_metadata()
+        if self.version == VERSION:
+            from micromani_microscope import metadata as micro_metadata
+            out.update({'microscope': micro_metadata(self.microscope),
+                        'cameraShapes': {self.camera_keys[k]: list(v) for k, v in self.camera_shapes.items()},
+                        'stateSemantics': 'axes: commanded reference before error injection (like hardware command counters); '
+                                          'gripper: measured gap quantized to the hardware readback step',
+                        'errorInjection': 'per-episode sampled parameters in session.json episodes[].errorInjection',
+                        'gripForceSource': 'simulated_finger_contact_mean_N'})
+        return out
+
+    def _base_metadata(self):
         return {'version': self.version, 'referenceContract': 'appstation.dual_arm.operator_sides.v2',
                 'source': 'isaac_sim', 'sideOrder': 'operator_left_then_operator_right',
                 'stateOrder': list(self.state_names), 'actionOrder': list(self.state_names),
@@ -72,7 +103,8 @@ class SimContract:
 
     @classmethod
     def from_metadata(cls, metadata):
-        contract = cls(metadata['calibration'], version=metadata['version'])
+        micro = metadata.get('microscope', {}).get('config') if metadata.get('version') == VERSION else None
+        contract = cls(metadata['calibration'], version=metadata['version'], microscope=micro)
         contract.validate_metadata(metadata)
         return contract
 
@@ -118,7 +150,8 @@ class SimContract:
         features={k:{'dtype':'float32','shape':(14,),'names':list(self.state_names)} for k in ('observation.state','action')}
         for side in ('left','right'):
             features[f'observation.force_{side}']={'dtype':'float32','shape':(6,),'names':['fx','fy','fz','mx','my','mz']}
-        features.update({k:{'dtype':image_dtype,'shape':(480,640,3),'names':['height','width','channels']} for k in CAMERA_KEYS.values()})
+        features.update({self.camera_keys[name]:{'dtype':image_dtype,'shape':shape,'names':['height','width','channels']}
+                         for name, shape in self.camera_shapes.items()})
         if include_grip:
             features['observation.grip_force']={'dtype':'float32','shape':(2,),'names':['operator_left_N','operator_right_N']}
         return features

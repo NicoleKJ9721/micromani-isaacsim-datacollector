@@ -7,7 +7,7 @@ import uuid
 from pathlib import Path
 import numpy as np
 from PIL import Image
-from micromani_sim_contract import SimContract, CAMERA_KEYS, finite_vector, validate_action
+from micromani_sim_contract import SimContract, finite_vector, validate_action
 
 
 def read_episode(root, episode, metadata, contract):
@@ -25,19 +25,19 @@ def read_episode(root, episode, metadata, contract):
             raise ValueError('simulation clock gap')
         last=t
         times=row['source_times']
-        if set(times)!={'state','force',*CAMERA_KEYS} or any(not math.isfinite(v) or abs(v-t)>1e-6 for v in times.values()):
+        if set(times)!={'state','force',*contract.camera_keys} or any(not math.isfinite(v) or abs(v-t)>1e-6 for v in times.values()):
             raise ValueError('unaligned sources')
         if not math.isfinite(row['action_time']) or row['action_time']>t+1e-8 or not row['action_source']:
             raise ValueError('invalid action provenance')
         finite_vector(row['observation_state'],14); validate_action(row['action'])
         finite_vector(row['observation_force_torque'],12)
         contract.to_dataset(row['observation_state']); contract.to_dataset(row['action'])
-        for camera in CAMERA_KEYS:
+        for camera,(height,width,_) in contract.camera_shapes.items():
             path=folder/row['images'][camera]
             if not path.resolve().is_relative_to(folder.resolve()): raise ValueError('image path escapes episode')
             with Image.open(path) as img:
                 img.load()
-                if img.size!=(640,480) or img.mode!='RGB': raise ValueError('expected 640x480 RGB image')
+                if img.size!=(width,height) or img.mode!='RGB': raise ValueError(f'expected {width}x{height} RGB image for {camera}')
     return folder,rows
 
 
@@ -89,7 +89,7 @@ def export_session(root, output, repo_id, *, image_dtype='image', overwrite=Fals
     try:
         dataset=LeRobotDataset.create(repo_id=repo_id,fps=metadata['fps'],root=staging,
             robot_type='micromani_isaac',features=contract.features(image_dtype,include_grip=include_grip),use_videos=image_dtype=='video',
-            image_writer_processes=0,image_writer_threads=3,metadata_buffer_size=1)
+            image_writer_processes=0,image_writer_threads=len(contract.camera_keys),metadata_buffer_size=1)
         for folder,rows in prepared:
             for row in rows:
                 left,right=contract.force_to_dataset(row['observation_force_torque'])
@@ -97,7 +97,7 @@ def export_session(root, output, repo_id, *, image_dtype='image', overwrite=Fals
                        'action':np.asarray(contract.to_dataset(row['action']),dtype=np.float32),
                        'observation.force_left':np.asarray(left,dtype=np.float32),
                        'observation.force_right':np.asarray(right,dtype=np.float32),'task':metadata['task']}
-                for camera,key in CAMERA_KEYS.items():
+                for camera,key in contract.camera_keys.items():
                     with Image.open(folder/row['images'][camera]) as img: frame[key]=np.array(img)
                 if include_grip:
                     g=dict(zip(('left','right'),row['observation_grip_force']))
@@ -124,8 +124,9 @@ def export_session(root, output, repo_id, *, image_dtype='image', overwrite=Fals
             for row in rows:
                 sample=loaded[offset]; offset+=1
                 np.testing.assert_allclose(np.asarray(sample['action']),contract.to_dataset(row['action']),rtol=1e-6,atol=1e-5)
-                for key in CAMERA_KEYS.values():
-                    if tuple(sample[key].shape)!=(3,480,640): raise RuntimeError('reloaded image shape mismatch')
+                for camera,key in contract.camera_keys.items():
+                    h,w,c=contract.camera_shapes[camera]
+                    if tuple(sample[key].shape)!=(c,h,w): raise RuntimeError(f'reloaded image shape mismatch: {key}')
         report={'frames':expected,'episodes':len(episodes),'reload_verified':True,'source':'isaac_sim'}
         (staging/'micromani_validation.json').write_text(json.dumps(report,indent=2))
         backup = publish_export(staging, output, overwrite)

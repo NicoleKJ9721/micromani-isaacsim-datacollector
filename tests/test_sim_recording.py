@@ -8,7 +8,7 @@ import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'isaacsim_tools'))
-from micromani_sim_contract import SimContract, validate_action
+from micromani_sim_contract import SimContract, V3_VERSION, validate_action
 from micromani_episode import EpisodeSession
 
 
@@ -22,7 +22,7 @@ def config():
 
 class ContractTests(unittest.TestCase):
     def test_units_side_gap_round_trip(self):
-        c = SimContract(config())
+        c = SimContract(config(), version=V3_VERSION)
         raw = [.01, .02, .03, .1, .02, -.2, .004,
                .04, .03, .02, -.3, .04, .5, .006]
         out = c.to_dataset(raw)
@@ -36,9 +36,9 @@ class ContractTests(unittest.TestCase):
 
     def test_missing_calibration_rejected(self):
         cfg = config(); cfg['gripper_zero_gap_mm']['left'] = None
-        with self.assertRaises(ValueError): SimContract(cfg)
+        with self.assertRaises(ValueError): SimContract(cfg, version=V3_VERSION)
         cfg = config(); cfg['operator_left_model_side'] = None
-        with self.assertRaises(ValueError): SimContract(cfg)
+        with self.assertRaises(ValueError): SimContract(cfg, version=V3_VERSION)
 
     def test_invalid_and_out_of_range_commands_rejected(self):
         for value in (float('nan'), float('inf'), -.01, .08):
@@ -47,7 +47,7 @@ class ContractTests(unittest.TestCase):
         with self.assertRaises(ValueError): validate_action([0]*12)
 
     def test_metadata_mismatch_rejected(self):
-        c = SimContract(config()); m = c.metadata()
+        c = SimContract(config(), version=V3_VERSION); m = c.metadata()
         self.assertNotIn('observation.pulses', c.features())
         self.assertNotEqual(m['version'], 'appstation.dual_arm.operator_sides.v2')
         m['units']['rotation'] = 'rad'
@@ -58,7 +58,7 @@ class EpisodeTests(unittest.TestCase):
     def setUp(self):
         self.tmp = tempfile.TemporaryDirectory()
         self.root = Path(self.tmp.name)/'session'
-        self.session = EpisodeSession(self.root, SimContract(config()), fps=30, task='test', stage='fixture')
+        self.session = EpisodeSession(self.root, SimContract(config(), version=V3_VERSION), fps=30, task='test', stage='fixture')
 
     def tearDown(self): self.tmp.cleanup()
 
@@ -74,7 +74,7 @@ class EpisodeTests(unittest.TestCase):
         self.session.save('success')
         self.session.start(); self.session.append(**self.frame(2)); self.session.discard()
         self.session.finish()
-        resumed = EpisodeSession(self.root, SimContract(config()), fps=30, task='test', stage='fixture', resume=True)
+        resumed = EpisodeSession(self.root, SimContract(config(), version=V3_VERSION), fps=30, task='test', stage='fixture', resume=True)
         resumed.start(); resumed.append(**self.frame(3)); resumed.save('failure')
         data=json.loads((self.root/'session.json').read_text())
         self.assertEqual([e['index'] for e in data['episodes']], [0,1,2])
@@ -82,7 +82,7 @@ class EpisodeTests(unittest.TestCase):
         self.assertEqual(data['episodes'][0]['outcome'], 'success')
         cfg=config(); cfg['gripper_zero_gap_mm']['left']=4
         with self.assertRaises(ValueError):
-            EpisodeSession(self.root, SimContract(cfg), fps=30, task='test', stage='fixture', resume=True)
+            EpisodeSession(self.root, SimContract(cfg, version=V3_VERSION), fps=30, task='test', stage='fixture', resume=True)
 
     def test_stale_future_gap_and_empty_save_rejected(self):
         self.session.start()
@@ -98,7 +98,7 @@ class EpisodeTests(unittest.TestCase):
 
     def test_resume_draft_requires_discard(self):
         self.session.start(); self.session.append(**self.frame())
-        resumed=EpisodeSession(self.root, SimContract(config()), fps=30, task='test', stage='fixture', resume=True)
+        resumed=EpisodeSession(self.root, SimContract(config(), version=V3_VERSION), fps=30, task='test', stage='fixture', resume=True)
         with self.assertRaises(RuntimeError): resumed.start()
         resumed.discard(); resumed.start()
 

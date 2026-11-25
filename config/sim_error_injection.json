@@ -1,0 +1,16 @@
+{
+  "_note": "Placeholder ranges until real-robot data are analysed. Each episode samples one set of parameters (seeded) and stores it in session.json.",
+  "enabled": true,
+  "linear_bias_um": [0.0, 20.0],
+  "_linear_bias_note": "Per-episode constant offset per linear axis, sign random; stands in for load-dependent error.",
+  "linear_backlash_um": [0.0, 5.0],
+  "_backlash_note": "Dead band per linear axis; the axis does not move until the command passes the band.",
+  "rotary_repeatability_mdeg": 10.0,
+  "_rotary_note": "Uniform +-value, resampled each time that rotary axis receives a new target (+-0.01 deg).",
+  "action_latency_frames": 2,
+  "_latency_note": "Commands reach the drives this many frames late (2 frames = 67 ms at 30 fps). Total loop latency; observation latency is folded in.",
+  "gripper_gap_quantization_mm": 0.10196,
+  "_gripper_note": "Real gripper reports position in 255 steps over 26 mm; the recorded gap is rounded to this step.",
+  "grasp_pose_offset": {"implemented": false, "xy_mm": 0.3, "yaw_deg": 2.0},
+  "_grasp_note": "Planned: randomise part placement in its pocket at reset so the fingers grip it off-centre. Not applied yet."
+}

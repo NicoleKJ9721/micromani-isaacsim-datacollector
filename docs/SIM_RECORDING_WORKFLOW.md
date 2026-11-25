@@ -133,3 +133,36 @@ CAD 回归检查要求左右臂所有链接的世界 AABB 距离至少 5 mm，�
 
 当前默认场景为 `outputs/platform_photo_verified_20261109/micromani_equipped.usda`。
 `micromani_platform_finish.py` 对现有CAD面细分黑色升降框架、银色电机端板/转接件/支架以及橡胶线缆。依据本地实机与型号照片近似配色，左右镜像分别映射；不修改机构几何与物理参数。EPG面集合与本次修改面集合保持不相交。重建材质子集时删除空集合，避免渲染器把空材质面集误应用到整个网格。
+
+## v4：显微成像单元与执行链误差注入（2026-11-25）
+
+新会话默认使用 `micromani.sim.operator_sides.v4`。v3、v1 会话仍可续录和导出，语义不变。
+
+**显微成像单元**（配置 `config/microscope_camera.json`，数值为占位，待实机标定后只改此文件）
+
+| 字段 | 分辨率 | 内容 |
+|---|---|---|
+| `observation.images.micro` | 1280×720 | 4K 传感器整幅视野缩小到 1/3，视野约 5.0×2.8 mm |
+| `observation.images.micro_roi` | 768×768 | 4K 原分辨率局部图，约 1.0×1.0 mm，每像素约 1.3 μm |
+
+- 两路是同一光心的针孔相机；`micro_roi` 等价于从 4K 传感器上裁出一块，中心由 `roi_center_px` 指定。
+- 默认 45° 斜视、位于 -Y（操作者）一侧，对准 WLT 共用区中心上方 10 mm；目标点、工作距离均为占位值。
+- 相机只在运行时 stage 中创建，不改写 USD 文件，舞台哈希不变。景深默认关闭（`depth_of_field.enabled=false`）。
+
+**状态语义（与实机对齐）**
+
+- `observation.state` 的 12 个轴记录注入误差之前的指令参考值，对应实机运动控制卡的指令计数；夹爪记录实测开口，并按实机读数精度（26 mm / 255 档）量化。
+- 注入误差后的实际关节位置写入来源记录 `measured_state`，导出在 `provenance/`，不进入网络输入。
+
+**误差注入**（配置 `config/sim_error_injection.json`，每段按 `--error-seed + 段号` 抽样，实际参数写入 `session.json` 的 `episodes[].errorInjection`）
+
+| 误差项 | 实现 |
+|---|---|
+| 直线轴负载偏差 | 每段每轴一个常值偏差，幅值在 `linear_bias_um` 范围内，符号随机 |
+| 直线轴空程 | 间隙算子：指令越过 ±半间隙后输出才跟随 |
+| 转轴重复定位 | 该转轴每收到一个新目标，重新抽一次 ±`rotary_repeatability_mdeg` |
+| 延迟 | 指令晚 `action_latency_frames` 帧进入运动规划（观测延迟并入此项） |
+| 夹持位姿偏差 | 尚未实现（`implemented=false`），计划在复位时随机化零件在凹槽内的位置 |
+
+- 运动规划用“实测减去注入量”判断到位和急停保持，否则注入的偏差会被当作跟踪误差，规划器一直处于 settling 并拒绝新指令。
+- 关闭注入：把配置中的 `enabled` 改为 `false`。

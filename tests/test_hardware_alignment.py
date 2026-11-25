@@ -11,7 +11,7 @@ from xml.etree import ElementTree
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'isaacsim_tools'))
 from micromani_grip_sensing import read_grip_sensors
 import micromani_configure_cameras as camera_config
-from micromani_sim_contract import SimContract, LEGACY_VERSION, validate_action
+from micromani_sim_contract import SimContract, LEGACY_VERSION, V3_VERSION, validate_action
 from micromani_lerobot_schema import CONTROL_ORDER, GRIPPER_MAP, JOINT_LIMITS, quantize_hkvl36_wrench
 from micromani_episode import EpisodeSession
 from test_sim_recording import config
@@ -21,7 +21,7 @@ class HardwareAlignmentTests(unittest.TestCase):
     def test_rotation_labels_follow_model_joint_axes_and_legacy_remains_readable(self):
         urdf = Path(__file__).resolve().parents[1] / 'urdf/微纳机器人URDF.urdf'
         joints = {joint.attrib['name']: joint for joint in ElementTree.parse(urdf).getroot().findall('joint')}
-        contract = SimContract(config())
+        contract = SimContract(config(), version=V3_VERSION)
         for side in ('left', 'right'):
             names = CONTROL_ORDER[3:6] if side == 'left' else CONTROL_ORDER[10:13]
             roles = []
@@ -86,7 +86,7 @@ class HardwareAlignmentTests(unittest.TestCase):
     def test_contact_provenance_distinguishes_one_finger_from_both(self):
         with tempfile.TemporaryDirectory() as tmp:
             root = Path(tmp) / 'session'
-            session = EpisodeSession(root, SimContract(config()), fps=30, task='test', stage='fixture')
+            session = EpisodeSession(root, SimContract(config(), version=V3_VERSION), fps=30, task='test', stage='fixture')
             session.start()
             cameras = ('left_wrist', 'right_wrist', 'global')
             session.append(sim_time=1., state=[0.]*14, action=[0.]*14, force=[0.]*12,

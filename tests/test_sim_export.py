@@ -9,7 +9,7 @@ import numpy as np
 from PIL import Image
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'isaacsim_tools'))
 from micromani_episode import EpisodeSession
-from micromani_sim_contract import SimContract,CAMERA_KEYS
+from micromani_sim_contract import SimContract,CAMERA_KEYS,V3_VERSION
 from micromani_export_session import export_session
 from test_sim_recording import config
 
@@ -18,7 +18,7 @@ class ExportTests(unittest.TestCase):
         from lerobot.datasets.lerobot_dataset import LeRobotDataset
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)/'raw'; out=Path(tmp)/'export'
-            c=SimContract(config()); s=EpisodeSession(root,c,fps=30,task='synthetic fixture',stage='test')
+            c=SimContract(config(), version=V3_VERSION); s=EpisodeSession(root,c,fps=30,task='synthetic fixture',stage='test')
             buf=io.BytesIO(); Image.new('RGB',(640,480),(10,20,30)).save(buf,format='PNG')
             for index in range(3):
                 s.start()
@@ -57,12 +57,12 @@ class ReplayTests(unittest.TestCase):
             self.assertIsNone(load_replay_contract(tmp,True))
             info.write_text(json.dumps({'dataContract':{'version':'unknown'}}))
             with self.assertRaises(ValueError): load_replay_contract(tmp,True)
-            c=SimContract(config()); info.write_text(json.dumps({'dataContract':c.metadata()}))
+            c=SimContract(config(), version=V3_VERSION); info.write_text(json.dumps({'dataContract':c.metadata()}))
             self.assertEqual(load_replay_contract(tmp).metadata(),c.metadata())
 
     def test_float32_boundary_roundtrip(self):
         from micromani_lerobot_schema import JOINT_LIMITS,CONTROL_ORDER
-        c=SimContract(config())
+        c=SimContract(config(), version=V3_VERSION)
         q=[JOINT_LIMITS[n][1] for n in CONTROL_ORDER]
         decoded=c.to_model(np.asarray(c.to_dataset(q),dtype=np.float32))
         np.testing.assert_allclose(decoded,q,atol=1e-7)

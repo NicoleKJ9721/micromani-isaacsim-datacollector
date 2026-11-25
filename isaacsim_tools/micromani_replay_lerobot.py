@@ -11,7 +11,7 @@ import time
 from pathlib import Path
 
 import numpy as np
-from micromani_sim_contract import SimContract, LEGACY_VERSION, VERSION, validate_action
+from micromani_sim_contract import SimContract, LEGACY_VERSION, V3_VERSION, VERSION, validate_action
 
 
 def parse_args() -> argparse.Namespace:
@@ -37,7 +37,7 @@ def load_replay_contract(root, allow_legacy=False):
     metadata = info.get("dataContract")
     if metadata is None and allow_legacy:
         return None
-    if not isinstance(metadata, dict) or metadata.get("version") not in (LEGACY_VERSION, VERSION):
+    if not isinstance(metadata, dict) or metadata.get("version") not in (LEGACY_VERSION, V3_VERSION, VERSION):
         raise ValueError("Missing/unsupported contract; legacy SI datasets require explicit opt-in")
     return SimContract.from_metadata(metadata)
 

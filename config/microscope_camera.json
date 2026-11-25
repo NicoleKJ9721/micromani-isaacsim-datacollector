@@ -1,17 +1,39 @@
 {
   "_note": "Placeholder values until the real microscope is calibrated. Change numbers here only; code reads this file.",
-  "target_world_m": [0.0, -0.100, 0.208],
-  "_target_note": "Shared-area centre of the WLT tray (tray x=0, y=-7 mm) and 10 mm above the tray top; replace with the measured insertion point.",
+  "target_world_m": [
+    -0.0071,
+    -0.1,
+    0.3203
+  ],
+  "_target_note": "Mid-air insertion point: midpoint of the two TCPs at the hold-insertion pose of the synchronized assembly run (outputs/table_sensor_only/sync05). Check: outputs/microscope_check_20261125.",
   "elevation_deg": 45.0,
-  "azimuth_deg": -90.0,
-  "_angle_note": "Line of sight comes down at elevation_deg; azimuth -90 deg means the microscope sits on the -Y (operator) side looking towards +Y.",
-  "working_distance_m": 0.065,
-  "sensor_px": [3840, 2160],
+  "azimuth_deg": 90.0,
+  "_angle_note": "Line of sight comes down at elevation_deg. azimuth 90 deg = microscope on the +Y (back) side looking towards -Y; the front side would sit 9 mm from the global camera sight line and crowd the wrist cameras.",
+  "working_distance_m": 0.1,
+  "sensor_px": [
+    3840,
+    2160
+  ],
   "pixel_pitch_mm": 0.0016,
   "fov_width_m": 0.005,
-  "micro_resolution": [1280, 720],
-  "roi_size_px": [768, 768],
-  "roi_center_px": [1920, 1080],
-  "depth_of_field": {"enabled": false, "f_stop": 8.0},
-  "prim_paths": {"micro": "/World/microscope_camera", "micro_roi": "/World/microscope_roi_camera"}
+  "micro_resolution": [
+    1280,
+    720
+  ],
+  "roi_size_px": [
+    768,
+    768
+  ],
+  "roi_center_px": [
+    1920,
+    1080
+  ],
+  "depth_of_field": {
+    "enabled": false,
+    "f_stop": 8.0
+  },
+  "prim_paths": {
+    "micro": "/World/microscope_camera",
+    "micro_roi": "/World/microscope_roi_camera"
+  }
 }

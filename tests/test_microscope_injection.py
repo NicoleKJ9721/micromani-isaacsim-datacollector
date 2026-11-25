@@ -19,16 +19,16 @@ from test_sim_recording import config
 class MicroscopeGeometryTests(unittest.TestCase):
     def test_default_geometry(self):
         cfg = load_micro(); g = geometry(cfg)
-        self.assertAlmostEqual(g['microscope']['focal_length_mm'], 65 * 6.144 / 5, places=6)
+        self.assertAlmostEqual(g['microscope']['focal_length_mm'], 100 * 6.144 / 5, places=6)
         self.assertAlmostEqual(g['object_pixel_um'], 5000 / 3840, places=6)
         self.assertEqual(g['microscope']['resolution'], (1280, 720))
         self.assertEqual(g['microscope_roi']['resolution'], (768, 768))
         self.assertAlmostEqual(g['microscope_roi']['horizontal_aperture_mm'], 768 * 0.0016)
         self.assertEqual(g['microscope_roi']['horizontal_aperture_offset_mm'], 0.)
         d = [e - t for e, t in zip(g['microscope']['eye'], g['microscope']['target'])]
-        self.assertAlmostEqual(math.dist(g['microscope']['eye'], g['microscope']['target']), .065)
+        self.assertAlmostEqual(math.dist(g['microscope']['eye'], g['microscope']['target']), .100)
         self.assertAlmostEqual(math.degrees(math.atan2(d[2], math.hypot(d[0], d[1]))), 45.)
-        self.assertLess(d[1], 0)  # 位于 -Y（操作者）一侧
+        self.assertGreater(d[1], 0)  # 位于 +Y（后方）一侧，避开全局相机和腕部相机
 
     def test_invalid_roi_and_aspect_rejected(self):
         cfg = load_micro(); cfg['roi_center_px'] = [100, 1080]

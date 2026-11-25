@@ -45,6 +45,9 @@ def read_attempt(directory):
 def failure_cause(reason):
     if re.fullmatch(r'square (peg|stock) intersects finger meshes at physics step [0-9]+',reason):
         return 'finger_peg_mesh_intersection'
+    drift = re.fullmatch(r'square grip changed during (\w+): [0-9.]+ mm, [0-9.]+ deg',reason)
+    if drift:
+        return 'grip_drift_during_' + drift[1]
     return reason
 
 

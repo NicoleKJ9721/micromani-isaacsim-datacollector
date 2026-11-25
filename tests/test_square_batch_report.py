@@ -40,6 +40,13 @@ class TestSquareBatchReport(unittest.TestCase):
         self.assertEqual(out['accepted'],0)
         self.assertEqual(out['error_ranges']['action_latency_frames'],{'min':2,'max':2,'samples':2})
 
+    def test_grip_drift_uses_stage_for_failure_family_and_keeps_observations(self):
+        item=trial('held')
+        item['reasons']=['square grip changed during carry: 0.106886 mm, 0.531709 deg']
+        out=summarize([item])
+        self.assertEqual(out['failure_causes'],{'grip_drift_during_carry':1})
+        self.assertEqual(out['trials'][0]['reasons'],item['reasons'])
+
     def test_reject_duplicate_input_and_cross_batch_pooling(self):
         a=trial('a')
         with self.assertRaisesRegex(ValueError,'duplicate trial'):

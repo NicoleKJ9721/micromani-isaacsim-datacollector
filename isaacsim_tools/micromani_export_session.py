@@ -76,17 +76,37 @@ def numeric_features(row, contract):
 
 
 def export_session(root, output, repo_id, *, image_dtype='image', overwrite=False):
+    return export_sessions([root],output,repo_id,image_dtype=image_dtype,overwrite=overwrite)
+
+
+def export_sessions(roots, output, repo_id, *, image_dtype='image', overwrite=False):
+    """Export saved episodes from separate runs of the same task in the supplied order."""
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
-    root=Path(root).resolve(); output=Path(output).resolve()
-    validate_export_paths(root, output, overwrite)
-    metadata=json.loads((root/'session.json').read_text())
-    if metadata.get('schema_version')!='micromani_raw_v2': raise ValueError('unsupported session')
-    contract=SimContract.from_metadata(metadata['dataContract'])
-    episodes=[e for e in metadata['episodes'] if e['status']=='saved']
-    if not episodes: raise ValueError('no saved episodes')
-    if any(e['status'] in ('recording','interrupted') for e in metadata['episodes']):
-        raise ValueError('save or discard unresolved episodes first')
-    prepared=[read_episode(root,e,metadata,contract) for e in episodes]
+    roots=[Path(root).resolve() for root in roots]
+    if not roots or len(set(roots))!=len(roots):
+        raise ValueError('expected a nonempty list without duplicate raw sessions')
+    output=Path(output).resolve()
+    metadata=None
+    episodes=[]
+    prepared=[]
+    for root in roots:
+        validate_export_paths(root,output,overwrite)
+        current=json.loads((root/'session.json').read_text())
+        if current.get('schema_version')!='micromani_raw_v2':
+            raise ValueError('unsupported session')
+        if metadata is None:
+            metadata=current
+            contract=SimContract.from_metadata(metadata['dataContract'])
+        for key in ('task','stage','fps','dataContract'):
+            if current[key]!=metadata[key]:
+                raise ValueError(f'different {key} in {root}')
+        saved=[e for e in current['episodes'] if e['status']=='saved']
+        if not saved: raise ValueError('no saved episodes')
+        if any(e['status'] in ('recording','interrupted') for e in current['episodes']):
+            raise ValueError('save or discard unresolved episodes first')
+        for episode in saved:
+            prepared.append(read_episode(root,episode,current,contract))
+            episodes.append({**episode,'rawSession':str(root),'lerobotEpisodeIndex':len(episodes)})
     availability=['observation_grip_force' in r for _,rows in prepared for r in rows]
     if any(availability) and not all(availability): raise ValueError('mixed gripping force availability')
     include_grip=all(availability)
@@ -110,8 +130,11 @@ def export_session(root, output, repo_id, *, image_dtype='image', overwrite=Fals
                 dataset.add_frame(frame)
             dataset.save_episode(parallel_encoding=False)
         dataset.finalize(); dataset=None
-        provenance={'dataContract':contract.metadata(),'rawSession':str(root),'episodes':[
-            {**e,'lerobotEpisodeIndex':i} for i,e in enumerate(episodes)]}
+        provenance={'dataContract':contract.metadata(),'episodes':episodes}
+        if len(roots)==1:
+            provenance['rawSession']=str(roots[0])
+        else:
+            provenance['rawSessions']=[str(path) for path in roots]
         (staging/'meta/micromani_info.json').write_text(json.dumps(provenance,indent=2,ensure_ascii=False))
         info_path=staging/'meta/info.json'; info=json.loads(info_path.read_text())
         info['dataContract']=contract.metadata(); info_path.write_text(json.dumps(info,indent=2))
@@ -125,9 +148,11 @@ def export_session(root, output, repo_id, *, image_dtype='image', overwrite=Fals
         expected=sum(len(rows) for _,rows in prepared)
         if len(loaded)!=expected: raise RuntimeError('LeRobot reload frame count mismatch')
         offset=0
-        for _,rows in prepared:
-            for row in rows:
+        for episode_index,(_,rows) in enumerate(prepared):
+            for frame_index,row in enumerate(rows):
                 sample=loaded[offset]; offset+=1
+                if int(sample['episode_index'])!=episode_index or int(sample['frame_index'])!=frame_index:
+                    raise RuntimeError(f'reloaded episode/frame boundary mismatch at {offset-1}')
                 for key, vector in numeric_features(row,contract).items():
                     np.testing.assert_array_equal(np.asarray(sample[key]),vector,err_msg=f'frame {offset-1}: {key}')
                 for camera,key in contract.camera_keys.items():
@@ -147,3 +172,13 @@ def export_session(root, output, repo_id, *, image_dtype='image', overwrite=Fals
             except Exception: pass
         if staging.exists(): shutil.rmtree(staging)
         raise
+
+
+if __name__=='__main__':
+    import argparse
+    parser=argparse.ArgumentParser(description=export_sessions.__doc__)
+    parser.add_argument('sessions',nargs='+',type=Path)
+    parser.add_argument('--out',type=Path,required=True)
+    parser.add_argument('--repo-id',required=True)
+    args=parser.parse_args()
+    print(json.dumps(export_sessions(args.sessions,args.out,args.repo_id,image_dtype='video'),indent=2))

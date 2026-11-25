@@ -22,7 +22,7 @@ class InsertionInterrupted(Exception):
         self.reading = dict(reason=reason,height_mm=height_mm,force_N=force_n)
 
 
-def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, physics_hz=None, grip_replay=None):
+def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, physics_hz=None, grip_replay=None, split_fingers=False):
     fit = json.loads(grip_replay.read_text()) if grip_replay else None
     if fit is not None:
         if fit.get('kind') != 'square_contact_replay' or not fit.get('passed') or fit.get('mesh_hits'):
@@ -79,6 +79,13 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         stage = ctx.get_stage()
         stage.SetEditTarget(stage.GetSessionLayer())
         contact_paths = configure_square_finger_contacts(stage,rest_um,contact_um)
+        if split_fingers:
+            import hashlib
+            from micromani_square_partition import ASSET, author_partition, live_shape_hits
+            original_paths = contact_paths
+            contact_paths = author_partition(stage, original_paths)
+            (out/'finger_partition.json').write_text(json.dumps(dict(originals=original_paths, active=contact_paths,
+                source_sha256=hashlib.sha256(ASSET.read_bytes()).hexdigest(), rest_um=rest_um,contact_um=contact_um),indent=2))
         configure_square_seat_contacts(stage)
         base = np.asarray(UsdGeom.XformCache().GetLocalToWorldTransform(
             stage.GetPrimAtPath('/micromanipulator/base_link'))).T
@@ -102,6 +109,11 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         world = World(stage_units_in_meters=1., physics_dt=1 / physics_hz, rendering_dt=1 / 30)
         sensors = create_finger_sensors(dt=1 / physics_hz)
         world.reset()
+        if split_fingers:
+            hits = live_shape_hits(stage, contact_paths)
+            (out/'live_shape_rays.json').write_text(json.dumps(hits,indent=2))
+            if not all(row['found'] for row in hits.values()):
+                raise RuntimeError('a partitioned finger collider is missing in the live PhysX scene')
         for sensor in sensors.values():
             sensor.initialize()
             sensor.add_raw_contact_data_to_frame()
@@ -721,5 +733,6 @@ if __name__ == '__main__':
     parser.add_argument('--schedule', type=Path, help='T3 schedule with the exact seed and pocket')
     parser.add_argument('--physics-hz', type=int, choices=(960,1920))
     parser.add_argument('--grip-replay',type=Path,help='use jaw drive, solver clock and contact settings from a passed square pickup')
+    parser.add_argument('--split-fingers',action='store_true',help='use separate SDFs for each model-left tip and shank')
     args=parser.parse_args()
-    sys.exit(0 if main(args.out,args.drive_limit_n,args.level,args.slot,args.seed,args.sensor_frames,args.schedule,args.physics_hz,args.grip_replay) else 1)
+    sys.exit(0 if main(args.out,args.drive_limit_n,args.level,args.slot,args.seed,args.sensor_frames,args.schedule,args.physics_hz,args.grip_replay,args.split_fingers) else 1)

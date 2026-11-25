@@ -28,3 +28,23 @@ class SquareContactOffsetsTests(unittest.TestCase):
             prim=stage.GetPrimAtPath(path)
             self.assertAlmostEqual(prim.GetAttribute('physxCollision:restOffset').Get()*1e6,5.,places=5)
             self.assertAlmostEqual(prim.GetAttribute('physxCollision:contactOffset').Get()*1e6,7.,places=5)
+
+
+    def test_kz_support_offsets_are_applied_to_the_session_only(self):
+        try:
+            from pxr import Usd
+        except ImportError:
+            self.skipTest('requires OpenUSD')
+        from micromani_square_bore_mesh import PLATE, configure_square_seat_contacts
+        stage=Usd.Stage.Open(STAGE_PATH)
+        stage.SetEditTarget(stage.GetSessionLayer())
+        floor=stage.GetPrimAtPath(PLATE)
+        holder=stage.GetPrimAtPath('/World/TableParts/block_1/Mesh')
+        peg=stage.GetPrimAtPath('/World/TableParts/peg_L2_2/Mesh')
+        before=peg.GetAttribute('physxCollision:restOffset').Get()
+        configure_square_seat_contacts(stage)
+        for prim,rest,contact in ((floor,3.,10.),(holder,2.,4.)):
+            for key,want in (('restOffset',rest),('contactOffset',contact)):
+                self.assertAlmostEqual(prim.GetAttribute('physxCollision:'+key).Get()*1e6,want,places=5)
+        self.assertEqual(peg.GetAttribute('physxCollision:restOffset').Get(),before)
+        self.assertFalse(stage.GetRootLayer().dirty)

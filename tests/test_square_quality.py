@@ -29,3 +29,12 @@ class SquareQualityTests(unittest.TestCase):
         self.assertLess(square_bore_clearance(peg, np.eye(4), 3.98), -.02)
         peg[2, 3] = .004
         self.assertIsNone(square_bore_clearance(peg, np.eye(4), 3.98))
+
+    def test_unload_only_after_measured_floor_approach_with_two_loaded_fingers(self):
+        from micromani_square_quality import ready_to_unload
+        self.assertTrue(ready_to_unload(.00302,.0061,[.0316,.0328]))
+        for bottom,wall,loads in ((.04,.006,[.03,.03]),(-.0001,.005,[.03,.03]),
+                                  (.003,-.0001,[.03,.03]),(.003,None,[.03,.03]),
+                                  (.003,.006,[.0,.03])):
+            with self.subTest(bottom=bottom,wall=wall,loads=loads):
+                self.assertFalse(ready_to_unload(bottom,wall,loads))

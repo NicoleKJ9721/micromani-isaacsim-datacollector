@@ -72,3 +72,9 @@ def configure_square_finger_contacts(stage, rest_um=1.5, contact_um=3.):
             prim.GetAttribute('physxCollision:contactOffset').Set(contact_um*1e-6)
             paths.append(str(prim.GetPath()))
     return paths
+
+
+def ready_to_unload(floor_gap_mm, wall_gap_mm, loads_n):
+    """Require a supported square pin within 5 µm of the seat while both jaws still carry it."""
+    return (0. <= floor_gap_mm <= .005 and wall_gap_mm is not None and wall_gap_mm >= 0.
+            and len(loads_n) == 2 and min(loads_n) > 0.)

@@ -60,6 +60,15 @@ class SquareBoreMesh:
 
 PLATE = '/World/OperationTable/WLT_001_tray_plate'
 
+def configure_square_seat_contacts(stage):
+    if stage.GetEditTarget().GetLayer() != stage.GetSessionLayer():
+        raise ValueError('square seat contact setup requires the session layer')
+    stage.GetPrimAtPath(PLATE).GetAttribute('physxCollision:restOffset').Set(3.e-6)
+    holder=stage.GetPrimAtPath('/World/TableParts/block_1/Mesh')
+    holder.GetAttribute('physxCollision:restOffset').Set(2.e-6)
+    holder.GetAttribute('physxCollision:contactOffset').Set(4.e-6)
+
+
 def support_height(stage):
     from micromani_clearance import stage_triangles
     triangles=stage_triangles(stage,PLATE).reshape(-1,3,3)

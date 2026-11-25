@@ -60,9 +60,9 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         from micromani_square_trajectory import audit, HELD_PHASES, relative_pose, grip_drift
         from micromani_clearance import PlatformClearance
         from micromani_square_finger_mesh import SquareFingerMeshes, square_contact_pairs
-        from micromani_square_bore_mesh import SquareBoreMesh, support_height
+        from micromani_square_bore_mesh import SquareBoreMesh, support_height, configure_square_seat_contacts
         from micromani_grip_sensing import create_finger_sensors, read_grip_sensors
-        from micromani_square_quality import held_square, square_bore_clearance, axial_sweep_clearance, configure_square_finger_contacts
+        from micromani_square_quality import held_square, square_bore_clearance, axial_sweep_clearance, configure_square_finger_contacts, ready_to_unload
         from micromani_record_session import synchronize_cameras
 
         for setting in ('/exts/isaacsim.core.throttling/enable_async', '/app/asyncRendering',
@@ -77,6 +77,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         stage = ctx.get_stage()
         stage.SetEditTarget(stage.GetSessionLayer())
         contact_paths = configure_square_finger_contacts(stage,rest_um,contact_um)
+        configure_square_seat_contacts(stage)
         base = np.asarray(UsdGeom.XformCache().GetLocalToWorldTransform(
             stage.GetPrimAtPath('/micromanipulator/base_link'))).T
         for index in (1, 2):
@@ -266,7 +267,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                         check_grasp_batch()
                     _, rounded = read_force_torque(robot, indices, 'HKVL-36A')
                     recording.wrist.update(rounded,1/physics_hz)
-                if check_bore:
+                if check_bore or phase in ('insert','probe','withdraw','release','retreat','return_home'):
                     peg_now, block_now = pose(peg),pose(block)
                     peak_block_drift_mm = max(peak_block_drift_mm,float(np.linalg.norm(block_now[:3,3]-initial_block))*1000)
                     clearance = square_bore_clearance(peg_now,block_now,width)
@@ -351,6 +352,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         initial = measure('settled')
         randomization = dict(physics_hz=physics_hz,seed=seed,level=level,slot=slot,peg=peg_path,peg_reset=peg_reset,
                              block_reset=block_reset,lights=lighting,
+                             seat_contact_model={'floor_rest_um':3.,'holder_rest_um':2.,'holder_contact_um':4.},
                              finger_contact_model={'paths':contact_paths,'rest_um':rest_um,'contact_um':contact_um,'grip_replay':str(grip_replay) if fit else None},initial_pickup=solution,operator_style=style if not sensor_frames else None,schedule=plan,
                              data_origin='scripted_square_peg_simulation')
         recording = SquareRecording(out/'raw',STAGE_PATH,contract,'I03 方轴插入方孔 / square peg insertion',
@@ -539,9 +541,14 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                 insertion_monitor = InsertionMonitor(float(world.current_time),float(height)*1000)
                 mark('insert')
                 try:
-                    align_part(entry_peg+normal*(.00004-height),.18,check_bore=True)
+                    align_part(entry_peg+normal*(.0002-height),.18,check_bore=True)
                     insertion_monitor = None
                     move(q,physics_hz//3,check_bore=True)
+                    # Make the last descent in world Z from the measured lowest CAD corner.
+                    gap_mm = bore_mesh.floor_gap_mm(pose(peg),seat_floor)
+                    dest = q.copy()
+                    dest[:3] += np.linalg.solve(jac,[0.,0.,(.001-gap_mm)*.001])
+                    move(dest,3*physics_hz,smooth=True,check_bore=True)
                     insertion_attempts.append(dict(kind='completed_stroke',attempt=attempt+1))
                     break
                 except InsertionInterrupted as stop:
@@ -563,10 +570,22 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             result['precontact_alignment'] = approach_checks
             result['insertion_attempts'] = insertion_attempts
             measure('inserted')
+            part = pose(peg)
+            gap = bore_mesh.floor_gap_mm(part,seat_floor)
+            wall_gap = bore_mesh.clearance(part,pose(block))
+            loads = rows['inserted']['finger_force_N']
+            result['before_unload'] = dict(floor_gap_mm=gap,wall_gap_mm=wall_gap,finger_load_N=loads)
+            if not ready_to_unload(gap,wall_gap,loads):
+                raise SquareTrialFailure(f'square pin not ready to unload: {result["before_unload"]}')
             dest = q.copy()
             mark('release')
-            dest[6] = .0033
-            move(dest, math.ceil(1.875*(.0033-q[6])*1000/.8*physics_hz), smooth=True, check_bore=True)
+            # Unload the fingers before opening wide, with the pin already supported.
+            dest[6] = width*.0005+.000070
+            move(dest,round(1.5*physics_hz),smooth=True,check_bore=True)
+            move(q,round(.6*physics_hz),check_bore=True)
+            dest = q.copy()
+            dest[6] = width*.0005+.00061
+            move(dest,round(1.4*physics_hz),smooth=True,check_bore=True)
             dest = q.copy()
             dest[:3] += np.linalg.solve(jac, [0, 0, .010])
             mark('retreat')
@@ -623,7 +642,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         result = dict(trial_kind='recording_commissioning', counted_as_accepted_demonstration=False,
                       passed=False, fail_reasons=[str(failure)], sim_time_s=float(world.current_time),
                       phase_times_s=phase_stamps,phase_history=phase_history, phases=rows, insertion_attempts=insertion_attempts,
-                      peak_wrist_force_above_tare_physics_N=peak_force_n,
+                      peak_wrist_force_above_tare_physics_N=peak_force_n if force_tare is not None else None,
                       minimum_wall_clearance_mm=minimum_clearance_mm,
                       finger_mesh_physics_steps=mesh_steps, finger_mesh_intersections=mesh_hits, holder_finger_intersections=holder_hits,
                       seating_mesh=dict(occupied_steps=cad_steps,minimum_cad_wall_mm=min_cad_wall,

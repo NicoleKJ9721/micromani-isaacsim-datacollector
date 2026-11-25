@@ -23,3 +23,8 @@ class SquareContactOffsetsTests(unittest.TestCase):
             prim=stage.GetPrimAtPath(path)
             self.assertAlmostEqual(prim.GetAttribute('physxCollision:restOffset').Get()*1e6,1.5,places=5)
             self.assertAlmostEqual(prim.GetAttribute('physxCollision:contactOffset').Get()*1e6,3.,places=5)
+        configure_square_finger_contacts(stage,rest_um=5.,contact_um=7.)
+        for path in paths:
+            prim=stage.GetPrimAtPath(path)
+            self.assertAlmostEqual(prim.GetAttribute('physxCollision:restOffset').Get()*1e6,5.,places=5)
+            self.assertAlmostEqual(prim.GetAttribute('physxCollision:contactOffset').Get()*1e6,7.,places=5)

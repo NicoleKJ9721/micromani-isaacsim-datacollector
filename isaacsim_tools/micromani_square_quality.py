@@ -54,9 +54,11 @@ def axial_sweep_clearance(peg_pose, block_pose, width_mm, seat_gap_mm=.04):
     return _clipped_clearance(rotation, offset, width_mm, -travel, 3.)
 
 
-def configure_square_finger_contacts(stage):
+def configure_square_finger_contacts(stage, rest_um=1.5, contact_um=3.):
     """Support grip forces at positive surface separation, in the trial session layer."""
     from pxr import Usd, UsdPhysics
+    if not 0 <= rest_um < contact_um:
+        raise ValueError('finger contact offset must exceed the nonnegative resting offset')
     if stage.GetEditTarget().GetLayer() != stage.GetSessionLayer():
         raise ValueError('square contact setup requires the session layer')
     paths = []
@@ -66,7 +68,7 @@ def configure_square_finger_contacts(stage):
         if not active:
             raise ValueError(f'no active mesh for left finger {index}')
         for prim in active:
-            prim.GetAttribute('physxCollision:restOffset').Set(1.5e-6)
-            prim.GetAttribute('physxCollision:contactOffset').Set(3e-6)
+            prim.GetAttribute('physxCollision:restOffset').Set(rest_um*1e-6)
+            prim.GetAttribute('physxCollision:contactOffset').Set(contact_um*1e-6)
             paths.append(str(prim.GetPath()))
     return paths

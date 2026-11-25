@@ -22,7 +22,19 @@ class InsertionInterrupted(Exception):
         self.reading = dict(reason=reason,height_mm=height_mm,force_N=force_n)
 
 
-def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, physics_hz=960):
+def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, physics_hz=None, grip_replay=None):
+    fit = json.loads(grip_replay.read_text()) if grip_replay else None
+    if fit is not None:
+        if fit.get('kind') != 'square_contact_replay' or not fit.get('passed') or fit.get('mesh_hits'):
+            raise ValueError('expected an independently passed square contact replay')
+        if fit.get('peg_collision','stage') != 'stage' or fit['drive_cap_N'] != drive_limit_n:
+            raise ValueError('square stock collider or jaw drive differs from calibrated replay')
+        if physics_hz is not None and physics_hz != fit['hz']:
+            raise ValueError('physics rate differs from calibrated replay')
+        physics_hz = fit['hz']
+    physics_hz = physics_hz or 960
+    rest_um = fit['rest_um'] if fit else 1.5
+    contact_um = rest_um+2. if fit else 3.
     ticks_per_frame = physics_hz//30
     from micromani_square_randomization import square_plan_entry
     plan = square_plan_entry(json.loads(schedule.read_text())['rows'],seed,level,slot) if schedule else {}
@@ -62,7 +74,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             app.update()
         stage = ctx.get_stage()
         stage.SetEditTarget(stage.GetSessionLayer())
-        contact_paths = configure_square_finger_contacts(stage)
+        contact_paths = configure_square_finger_contacts(stage,rest_um,contact_um)
         base = np.asarray(UsdGeom.XformCache().GetLocalToWorldTransform(
             stage.GetPrimAtPath('/micromanipulator/base_link'))).T
         for index in (1, 2):
@@ -297,7 +309,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         initial = measure('settled')
         randomization = dict(physics_hz=physics_hz,seed=seed,level=level,slot=slot,peg=peg_path,peg_reset=peg_reset,
                              block_reset=block_reset,lights=lighting,
-                             finger_contact_model={'paths':contact_paths,'rest_um':1.5,'contact_um':3.},initial_pickup=solution,operator_style=style if not sensor_frames else None,schedule=plan,
+                             finger_contact_model={'paths':contact_paths,'rest_um':rest_um,'contact_um':contact_um,'grip_replay':str(grip_replay) if fit else None},initial_pickup=solution,operator_style=style if not sensor_frames else None,schedule=plan,
                              data_origin='scripted_square_peg_simulation')
         recording = SquareRecording(out/'raw',STAGE_PATH,contract,'I03 方轴插入方孔 / square peg insertion',
                                     error_config(),seed,randomization,physics_hz=physics_hz)
@@ -321,7 +333,8 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         apply_style()
         attempts = []
         home_center = center.copy()
-        jaw = width*.0005 - .000022
+        overtravel_um = fit['overtravel_um'] if fit else 22.
+        jaw = width*.0005-overtravel_um*1e-6
         for attempt in range(3):
             planned_offset_mm = 0.
             if attempt == 0 and plan.get('retry_pick'):
@@ -334,7 +347,13 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             mark('pick_descent')
             move(target(.2005,.0031),math.ceil(1.875 * .3 / .25 * physics_hz),smooth=True)
             mark('close')
-            move(target(.2005,jaw),math.ceil(1.875 * (3.1-jaw*1000)/.8*physics_hz),smooth=True)
+            if fit:
+                preclose = width*.0005 + .000090
+                move(target(.2005,preclose),math.ceil(1.875*(.0031-preclose)*1000/.8*physics_hz),smooth=True)
+                close_speed = fit['terminal_jaw_speed_cap_mm_s']
+            else:
+                close_speed = .8
+            move(target(.2005,jaw),math.ceil(1.875*(q[6]-jaw)*1000/close_speed*physics_hz),smooth=True)
             move(q, round(.3*physics_hz))
             closed_key = 'closed' if attempt==0 else f'closed_retry{attempt}'
             lift_key = 'lifted' if attempt==0 else f'lifted_retry{attempt}'
@@ -587,6 +606,7 @@ if __name__ == '__main__':
     parser.add_argument('--seed',type=int,required=True)
     parser.add_argument('--sensor-frames', type=int, default=0, help='commission five camera streams without running an insertion')
     parser.add_argument('--schedule', type=Path, help='T3 schedule with the exact seed and pocket')
-    parser.add_argument('--physics-hz', type=int, choices=(960,1920), default=960)
+    parser.add_argument('--physics-hz', type=int, choices=(960,1920))
+    parser.add_argument('--grip-replay',type=Path,help='use jaw drive, solver clock and contact settings from a passed square pickup')
     args=parser.parse_args()
-    sys.exit(0 if main(args.out,args.drive_limit_n,args.level,args.slot,args.seed,args.sensor_frames,args.schedule,args.physics_hz) else 1)
+    sys.exit(0 if main(args.out,args.drive_limit_n,args.level,args.slot,args.seed,args.sensor_frames,args.schedule,args.physics_hz,args.grip_replay) else 1)

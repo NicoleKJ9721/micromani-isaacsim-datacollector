@@ -57,6 +57,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         from micromani_collect_isaac import get_dof_names, apply_control_action, get_control_state, read_force_torque
         from micromani_motion import drive_targets
         from micromani_square_motion import SquareStroke, InsertionMonitor
+        from micromani_square_trajectory import audit, HELD_PHASES, relative_pose, grip_drift
         from micromani_clearance import PlatformClearance
         from micromani_square_finger_mesh import SquareFingerMeshes
         from micromani_square_bore_mesh import SquareBoreMesh, support_height
@@ -190,6 +191,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         operator_event = None
         max_speed = 0.
         last_truth = None
+        grip_reference = None
         phase_stamps = {}
         def mark(name):
             nonlocal phase
@@ -203,7 +205,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
 
         def move(dest, steps, smooth=False, check_bore=False, cruise_s=None):
             nonlocal q, max_speed, last_truth, minimum_clearance_mm, peak_force_n, peak_block_drift_mm
-            nonlocal cad_steps, min_cad_wall, min_floor
+            nonlocal cad_steps, min_cad_wall, min_floor, grip_reference
             for value, name in zip(dest, CONTROL_ORDER):
                 lo, hi = JOINT_LIMITS[name]
                 if not lo <= value <= hi:
@@ -238,6 +240,14 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                     last_truth = np.asarray(truth['peg_pose_m'])[:3,3]
                     recording.append(world, cameras, get_control_state(robot, get_dof_names(robot)),
                                      q, fingers, truth)
+                    if phase in HELD_PHASES:
+                        current_grip = relative_pose(np.asarray(truth['finger_pose_m']),np.asarray(truth['peg_pose_m']))
+                        if grip_reference is None:
+                            grip_reference = current_grip
+                        shift_mm,turn_deg = grip_drift(grip_reference,current_grip)
+                        if shift_mm >= .1 or turn_deg >= 1.:
+                            check_grasp_batch()
+                            raise SquareTrialFailure(f'square grip changed during {phase}: {shift_mm:.6f} mm, {turn_deg:.6f} deg')
                 drive_targets(robot, indices, recording.drive(q) if recording else q)
                 world.step(render=False)
                 if recording:
@@ -320,6 +330,9 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                        finger_force_N=forces)
             rows[name] = row
             print(name, json.dumps(row), flush=True)
+            if name in ('aligned','inserted') and not row['passed']:
+                check_grasp_batch()
+                raise SquareTrialFailure(f'square grasp failed at {name}: {row}')
             return part[2, 3]
 
         q = target(.213, .0031)
@@ -577,7 +590,6 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                                         and final_wall is not None and final_wall>=0.)
         result.update(phase_times_s=phase_stamps,phase_history=phase_history,maximum_workpiece_speed_m_s=max_speed,
                       trial_kind='recording_commissioning',counted_as_accepted_demonstration=False)
-        from micromani_square_trajectory import audit
         check_grasp_batch()
         result['finger_mesh_physics_steps'] = mesh_steps
         result['finger_mesh_intersections'] = mesh_hits

@@ -9,6 +9,9 @@ import numpy as np
 from micromani_microscope import geometry
 
 
+HELD_PHASES = {'carry','align','insert','probe','withdraw','approach_bore'}
+
+
 def relative_pose(finger, peg):
     result = np.eye(4)
     result[:3, :3] = finger[:3, :3].T @ peg[:3, :3]
@@ -103,7 +106,7 @@ def audit(directory, microscope):
                 'peg':peg[:3,3], 'block':block[:3,3]}
         if phase == 'carry' and ref is None:
             ref = relative_pose(finger, peg)
-        if phase in ('align','insert','probe','withdraw','approach_bore') and ref is not None:
+        if phase in HELD_PHASES and ref is not None:
             slip, angle = grip_drift(ref, relative_pose(finger, peg))
             max_slip, max_turn = max(max_slip, slip), max(max_turn, angle)
             moving_with_grip += 1

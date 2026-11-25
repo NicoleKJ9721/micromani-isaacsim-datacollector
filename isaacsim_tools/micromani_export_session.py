@@ -130,7 +130,8 @@ def export_sessions(roots, output, repo_id, *, image_dtype='image', overwrite=Fa
                 dataset.add_frame(frame)
             dataset.save_episode(parallel_encoding=False)
         dataset.finalize(); dataset=None
-        provenance={'dataContract':contract.metadata(),'episodes':episodes}
+        provenance={'dataContract':contract.metadata(),'episodes':episodes,
+                    'stage':metadata['stage'],'task':metadata['task'],'fps':metadata['fps']}
         if len(roots)==1:
             provenance['rawSession']=str(roots[0])
         else:

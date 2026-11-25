@@ -37,9 +37,12 @@ def validate_action(values):
 
 
 class SimContract:
-    def __init__(self, config, *, version=VERSION, microscope=None):
+    def __init__(self, config, *, version=VERSION, microscope=None, wrist_lowpass=False):
         if version not in ROTATION_NAMES:
             raise ValueError(f'unsupported simulation contract {version!r}')
+        if wrist_lowpass and version != VERSION:
+            raise ValueError('filtered wrist data requires a v4 contract')
+        self.wrist_lowpass = wrist_lowpass
         self.version = version
         self.camera_keys = dict(CAMERA_KEYS)
         self.camera_shapes = {name: BASE_SHAPE for name in CAMERA_KEYS}
@@ -83,6 +86,9 @@ class SimContract:
                                           'gripper: measured gap quantized to the hardware readback step',
                         'errorInjection': 'per-episode sampled parameters in session.json episodes[].errorInjection',
                         'gripForceSource': 'simulated_finger_contact_mean_N'})
+        if self.wrist_lowpass:
+            out['forceModel']['lowpass'] = {'cutoffHz': 10., 'order': 1, 'sampleClock': 'physics_step',
+                                            'input': 'range_limited_quantized_wrench', 'initialState': 'first_sample'}
         return out
 
     def _base_metadata(self):
@@ -104,7 +110,8 @@ class SimContract:
     @classmethod
     def from_metadata(cls, metadata):
         micro = metadata.get('microscope', {}).get('config') if metadata.get('version') == VERSION else None
-        contract = cls(metadata['calibration'], version=metadata['version'], microscope=micro)
+        contract = cls(metadata['calibration'], version=metadata['version'], microscope=micro,
+                       wrist_lowpass='lowpass' in metadata['forceModel'])
         contract.validate_metadata(metadata)
         return contract
 

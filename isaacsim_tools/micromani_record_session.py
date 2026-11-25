@@ -39,6 +39,7 @@ def parse_args():
     p.add_argument('--smoke-frames',type=int,default=0,help='固定 home 目标的仿真烟测，非真人示教')
     p.add_argument('--microscope-config',default=None,help='显微成像单元配置，默认 config/microscope_camera.json')
     p.add_argument('--error-config',default=None,help='执行链误差注入配置，默认 config/sim_error_injection.json')
+    p.add_argument('--randomize-tray', action='store_true', help='Randomize stock in WLT pockets at initialization and explicit reset tray only')
     p.add_argument('--error-seed',type=int,default=0,help='误差抽样种子基数；第 k 段使用 seed+k')
     return p.parse_args()
 
@@ -79,7 +80,7 @@ def main():
         contract = SimContract.from_metadata(saved['dataContract'])
         if contract.config != calibration: raise ValueError('calibration differs from the resumed session; create a new dataset')
     else:
-        contract = SimContract(calibration, microscope=load_microscope(args.microscope_config))
+        contract = SimContract(calibration, microscope=load_microscope(args.microscope_config), wrist_lowpass=True)
     error_cfg = load_errors(args.error_config)
     # v4 起 state 记指令值；旧版本续录保持原来的实测语义，避免同一数据集混用两种含义。
     commanded_state = contract.microscope is not None
@@ -114,10 +115,20 @@ def main():
             viewport=get_active_viewport()
             if viewport: viewport.set_active_camera(args.view_camera)
         # 每个数据帧一个明确物理步和渲染步，磁盘写入只影响墙钟速度。
+        tray = None
+        placement = None
+        if args.randomize_tray:
+            if not commanded_state or not error_cfg['enabled']:
+                raise ValueError('tray randomization requires v4 and enabled simulation errors')
+            from micromani_tray_reset import TrayReset
+            tray = TrayReset(omni.usd.get_context().get_stage(), stage.with_name('placement.json'), error_cfg['grasp_pose_offset'])
         world=World(stage_units_in_meters=1.,physics_dt=1/args.physics_hz,rendering_dt=1/args.fps)
         from micromani_grip_sensing import create_finger_sensors,read_grip_sensors
         grip_sensors=create_finger_sensors(dt=1/args.fps)
         world.reset()
+        if tray is not None:
+            tray.bind()
+            placement = tray.apply(args.error_seed)
         for sensor in grip_sensors.values(): sensor.initialize()
         robot=Articulation(ARTICULATION_ROOT); robot.initialize()
         names=get_dof_names(robot); indices={n:i for i,n in enumerate(names)}
@@ -160,8 +171,17 @@ def main():
             from micromani_robot_calibration import frames as robot_frames, meshes as robot_meshes
             from micromani_step_rate import select_physics_hz
         advance_cost={'controller_s':0.,'physics_s':0.,'render_s':0.,'frames':0}
+        from micromani_wrist_filter import WristLowpass
+        wrist_filter = WristLowpass(contract.metadata()['forceModel']['lowpass']['cutoffHz']) if contract.wrist_lowpass else None
+        wrist_readings = None
+
+        def current_wrist():
+            if wrist_filter is None:
+                return read_force_torque(robot, indices, 'HKVL-36A')
+            return wrist_readings, wrist_filter.values
+
         def advance():
-            nonlocal current_physics_hz
+            nonlocal current_physics_hz, wrist_readings
             release_delayed()
             if args.free_motion_physics_hz and advance_cost['frames']>=30:
                 measured=get_control_state(robot,names);rf=robot_frames(measured)
@@ -180,6 +200,11 @@ def main():
                 drive_targets(robot,indices,errors['injector'].physical(reference))
                 advance_cost['controller_s']+=time.perf_counter()-tick
                 tick=time.perf_counter();world.step(render=False)
+                if wrist_filter is not None:
+                    wrist_readings, quantized = read_force_torque(robot, indices, 'HKVL-36A')
+                    filtered = wrist_filter.update(quantized, 1 / current_physics_hz)
+                    for side, values in zip(('left_wrist', 'right_wrist'), (filtered[:6], filtered[6:])):
+                        wrist_readings[side]['wrench'] = values
                 advance_cost['physics_s']+=time.perf_counter()-tick
             tick=time.perf_counter();world.render()
             advance_cost['render_s']+=time.perf_counter()-tick
@@ -187,7 +212,16 @@ def main():
             errors['frame']+=1
             if args.profile_advance and advance_cost['frames']%30==0:
                 print('ADVANCE_PROFILE '+json.dumps(advance_cost),flush=True)
+        def settle_tray():
+            for _ in range(args.fps): advance()
+
+        def verify_stock():
+            tray.verify(placement, settle_tray)
+            if placement['failed_pockets']:
+                print('TRAY_RESET_REJECTED ' + json.dumps(placement['failed_pockets']), flush=True)
+
         for _ in range(60): advance()
+        if tray is not None: verify_stock()
         if not robot.is_physics_handle_valid(): raise RuntimeError('invalid articulation physics handle')
         # 先预检相机，不通过补帧或重试步进来伪造同帧同步。
         def capture():
@@ -213,12 +247,13 @@ def main():
             api=SimulationAPI(args.api_port, fps=args.fps, preview=preview)
             api.schema['actuator_configuration']=omni.usd.get_context().get_stage().GetRootLayer().customLayerData.get('assemblyPhysics',{})
             api.schema.update(control_mode="bounded_quintic_joint_trajectory_physical_drive",physics_hz=args.physics_hz,command_semantics="applied means trajectory accepted; consult state.motion for physical completion",command_order="one HTTP command per sensor frame; busy motions reject new commands")
+            api.schema['wrist_force_model'] = contract.metadata()['forceModel']
             api.schema['stop_semantics'] = 'hold_measured_arm_positions_preserve_applied_gripper_references_v1'
             print(f'Sensor/control API: http://127.0.0.1:{args.api_port}/v1/schema',flush=True)
         active_command_id=None
         def publish_sensors():
             if api:
-                ft,_=read_force_torque(robot,indices,'HKVL-36A')
+                ft,_=current_wrist()
                 state = get_control_state(robot,names)
                 api.publish(sim_time=world.current_time,state=state,
                             action=action,force_torque=ft,grip=read_grip_sensors(grip_sensors),motion={**motion.snapshot(state),"command_id":active_command_id})
@@ -255,16 +290,23 @@ def main():
             commands.put('eof')
         def start_episode():
             # 每段重新抽一次误差参数（seed+段号），并把实际参数写进 session.json。
+            if placement is not None and placement['failed_pockets']:
+                raise RuntimeError('tray did not settle in its pockets; use reset tray before recording')
             seed=args.error_seed+len(session.data['episodes'])
-            errors['injector']=ErrorInjector(error_cfg,seed)
-            errors['injector'].on_target(motion.target)
-            session.start(extra={'errorInjection':errors['injector'].sampled()} if commanded_state else None)
+            injector = ErrorInjector(error_cfg,seed)
+            injector.on_target(motion.target)
+            params = injector.sampled()
+            if placement is not None:
+                params['grasp_pose_offset_applied'] = True
+                params['last_tray_reset'] = placement
+            session.start(extra={'errorInjection':params} if commanded_state else None)
+            errors['injector'] = injector
         if not args.smoke_frames:
             threading.Thread(target=stdin_commands,daemon=True).start()
         else: start_episode()
         action_time=float(world.current_time)
         source='synthetic_smoke' if args.smoke_frames else 'initial_home_hold'
-        print('Commands: start | save success/failure/unlabeled | discard | reset | finish',flush=True)
+        print('Commands: start | save success/failure/unlabeled | discard | reset | reset tray | finish',flush=True)
         running=True
         while app.is_running() and running:
             tick=time.monotonic()
@@ -275,7 +317,17 @@ def main():
                     if command[0]=='start': start_episode()
                     elif command[0]=='save': session.save(command[1] if len(command)>1 else 'unlabeled')
                     elif command[0]=='discard': session.discard()
-                    elif command[0]=='reset':
+                    elif command == ['reset','tray']:
+                        if tray is None: raise ValueError('start with --randomize-tray to reset the tray')
+                        if session.active or delay.queue or motion.status in ('moving', 'settling'):
+                            raise RuntimeError('save/discard and return both arms home before resetting the tray')
+                        measured = errors['injector'].command_frame(get_control_state(robot,names))
+                        if any(abs(a-b)>tol for a,b,tol in zip(measured,DEFAULT_HOME_ACTION,motion.tolerance)):
+                            raise RuntimeError('both arms must be at home before resetting the tray')
+                        placement = tray.apply(placement['seed'] + 1)
+                        settle_tray()
+                        verify_stock()
+                    elif command==['reset']:
                         if session.active: raise RuntimeError('save/discard before reset')
                         delay.clear(); motion.submit(list(DEFAULT_HOME_ACTION)); errors['injector'].on_target(motion.target)
                         action=list(DEFAULT_HOME_ACTION); action_time=float(world.current_time); source='manual_reset'
@@ -291,7 +343,7 @@ def main():
                 app.update(); time.sleep(.01); continue
             if session.active and session.active['status']=='recording':
                 images,timestamps=capture()
-                _,force=read_force_torque(robot,indices,'HKVL-36A')
+                _,force=current_wrist()
                 grip = read_grip_sensors(grip_sensors)
                 measured=get_control_state(robot,names)
                 if commanded_state:

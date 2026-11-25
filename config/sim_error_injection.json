@@ -11,6 +11,6 @@
   "_latency_note": "Commands reach the drives this many frames late (2 frames = 67 ms at 30 fps). Total loop latency; observation latency is folded in.",
   "gripper_gap_quantization_mm": 0.10196,
   "_gripper_note": "Real gripper reports position in 255 steps over 26 mm; the recorded gap is rounded to this step.",
-  "grasp_pose_offset": {"implemented": false, "xy_mm": 0.3, "yaw_deg": 2.0},
-  "_grasp_note": "Planned: randomise part placement in its pocket at reset so the fingers grip it off-centre. Not applied yet."
+  "grasp_pose_offset": {"implemented": true, "xy_mm": 0.3, "yaw_deg": 2.0},
+  "_grasp_note": "Enable with --randomize-tray. Scene resets sample world XY and yaw within the available pocket clearance."
 }

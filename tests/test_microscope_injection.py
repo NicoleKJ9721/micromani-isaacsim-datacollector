@@ -19,15 +19,16 @@ from test_sim_recording import config
 class MicroscopeGeometryTests(unittest.TestCase):
     def test_default_geometry(self):
         cfg = load_micro(); g = geometry(cfg)
-        self.assertAlmostEqual(g['microscope']['focal_length_mm'], 100 * 6.144 / 5, places=6)
-        self.assertAlmostEqual(g['object_pixel_um'], 5000 / 3840, places=6)
+        self.assertAlmostEqual(g['microscope']['focal_length_mm'], 100 * 6.144 / 18, places=6)
+        self.assertAlmostEqual(g['object_pixel_um'], 18000 / 3840, places=6)
         self.assertEqual(g['microscope']['resolution'], (1280, 720))
         self.assertEqual(g['microscope_roi']['resolution'], (768, 768))
         self.assertAlmostEqual(g['microscope_roi']['horizontal_aperture_mm'], 768 * 0.0016)
         self.assertEqual(g['microscope_roi']['horizontal_aperture_offset_mm'], 0.)
         d = [e - t for e, t in zip(g['microscope']['eye'], g['microscope']['target'])]
         self.assertAlmostEqual(math.dist(g['microscope']['eye'], g['microscope']['target']), .100)
-        self.assertAlmostEqual(math.degrees(math.atan2(d[2], math.hypot(d[0], d[1]))), 45.)
+        self.assertAlmostEqual(math.degrees(math.atan2(d[2], math.hypot(d[0], d[1]))), 60.)
+        self.assertAlmostEqual(math.degrees(math.atan2(d[1], d[0])), 105.)
         self.assertGreater(d[1], 0)  # 位于 +Y（后方）一侧，避开全局相机和腕部相机
 
     def test_invalid_roi_and_aspect_rejected(self):
@@ -59,6 +60,29 @@ class ContractV4Tests(unittest.TestCase):
         with self.assertRaises(ValueError): SimContract(config())
         with self.assertRaises(ValueError): SimContract(config(), version=V3_VERSION, microscope=load_micro())
         self.assertEqual(len(SimContract(config(), version=V3_VERSION).camera_keys), 3)
+
+
+class WristFilterTests(unittest.TestCase):
+    def test_step_is_independent_of_physics_substep(self):
+        from micromani_wrist_filter import WristLowpass
+        for hz in (240, 960):
+            filt = WristLowpass(10)
+            filt.update([0.] * 12, 1 / hz)
+            for _ in range(hz // 30):
+                out = filt.update([1.] * 6 + [-2.] * 6, 1 / hz)
+            gain = 1 - math.exp(-2 * math.pi * 10 / 30)
+            np.testing.assert_allclose(out, [gain] * 6 + [-2 * gain] * 6)
+
+    def test_history_and_legacy_round_trip(self):
+        from micromani_wrist_filter import WristLowpass
+        filt = WristLowpass(10)
+        self.assertEqual(filt.update([2.] * 12, 1/240), [2.] * 12)
+        legacy = SimContract(config(), microscope=load_micro())
+        current = SimContract(config(), microscope=load_micro(), wrist_lowpass=True)
+        for contract, enabled in ((legacy, False), (current, True)):
+            meta = contract.metadata()
+            self.assertEqual('lowpass' in meta['forceModel'], enabled)
+            self.assertEqual(SimContract.from_metadata(meta).wrist_lowpass, enabled)
 
 
 class InjectionTests(unittest.TestCase):
@@ -101,6 +125,49 @@ class InjectionTests(unittest.TestCase):
         self.assertLessEqual(abs(q[6] - self.home[6]) * 2000, step / 2 + 1e-12)
         d = DelayLine(2); d.push(0, 'a'); d.push(1, 'b')
         self.assertEqual(d.due(1), []); self.assertEqual(d.due(2), ['a']); self.assertEqual(d.due(3), ['b'])
+
+
+class PocketPlacementTests(unittest.TestCase):
+    def test_envelopes_fit_and_reproduce(self):
+        import random
+        from micromani_tray_reset import sample_offset
+        for shape, width, pocket in [('round', 2.71, 2.9), ('square', 6., 6.2)]:
+            for seed in range(64):
+                args = shape, width, pocket, .3, 2.
+                actual = sample_offset(random.Random(seed), *args)
+                self.assertEqual(actual, sample_offset(random.Random(seed), *args))
+                x, y, angle = actual
+                self.assertLessEqual(math.hypot(x, y), .3)
+                self.assertLessEqual(abs(angle), 2.)
+                if shape == 'round':
+                    self.assertLess(math.hypot(x, y) + width / 2, pocket / 2)
+                else:
+                    yaw = math.radians(angle)
+                    extent = width * (abs(math.sin(yaw)) + abs(math.cos(yaw))) / 2
+                    self.assertLess(max(abs(x), abs(y)) + extent, pocket / 2)
+
+
+    def test_rejected_stock_is_reseated_and_checked_again(self):
+        from unittest.mock import Mock
+        from micromani_tray_reset import TrayReset
+        tray = TrayReset.__new__(TrayReset)
+        tray.nominal = [[0,0,0]]
+        rotation = Mock()
+        rotation.GetQuat.return_value.GetReal.return_value = 1.
+        rotation.GetQuat.return_value.GetImaginary.return_value = [0.,0.,0.]
+        tray.rotations = [rotation]
+        tray._place = Mock()
+        initial = {'path':'part', 'ok':False}
+        tray.check_settled = Mock(side_effect=[[initial], [{'path':'part','ok':True}]])
+        settle = Mock()
+        placement = {'offsets':{'part':[.01,0.,1.]}, 'centered_after_settling':{}}
+        tray.verify(placement, settle)
+        settle.assert_called_once()
+        tray._place.assert_called_once_with(0, [0,0,0], [1.,0.,0.,0.])
+        self.assertEqual(placement['offsets']['part'], [0.,0.,0.])
+        self.assertEqual(placement['centered_after_settling']['part']['sampled_offset'], [.01,0.,1.])
+        self.assertEqual(placement['settled_pockets'], 1)
+        self.assertEqual(placement['failed_pockets'], [])
 
 
 class ExportV4Tests(unittest.TestCase):

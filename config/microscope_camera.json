@@ -1,13 +1,13 @@
 {
   "_note": "Placeholder values until the real microscope is calibrated. Change numbers here only; code reads this file.",
   "target_world_m": [
-    -0.0071,
-    -0.1,
-    0.3203
+    -0.00657,
+    -0.10002,
+    0.32034
   ],
-  "_target_note": "Mid-air insertion point: midpoint of the two TCPs at the hold-insertion pose of the synchronized assembly run (outputs/table_sensor_only/sync05). Check: outputs/microscope_check_20261125.",
-  "elevation_deg": 45.0,
-  "azimuth_deg": 90.0,
+  "_target_note": "Framing target, 0.5 mm toward the sleeve from the synchronized hold TCP midpoint. Working distance and pixel scale are nominal.",
+  "elevation_deg": 60.0,
+  "azimuth_deg": 105.0,
   "_angle_note": "Line of sight comes down at elevation_deg. azimuth 90 deg = microscope on the +Y (back) side looking towards -Y; the front side would sit 9 mm from the global camera sight line and crowd the wrist cameras.",
   "working_distance_m": 0.1,
   "sensor_px": [
@@ -15,7 +15,7 @@
     2160
   ],
   "pixel_pitch_mm": 0.0016,
-  "fov_width_m": 0.005,
+  "fov_width_m": 0.018,
   "micro_resolution": [
     1280,
     720

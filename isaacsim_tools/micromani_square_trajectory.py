@@ -1,0 +1,154 @@
+"""Trajectory checks for recorded T3 square peg / KZ block episodes."""
+import argparse
+import itertools
+import json
+from pathlib import Path
+
+import numpy as np
+
+from micromani_microscope import geometry
+
+
+def relative_pose(finger, peg):
+    result = np.eye(4)
+    result[:3, :3] = finger[:3, :3].T @ peg[:3, :3]
+    result[:3, 3] = finger[:3, :3].T @ (peg[:3, 3] - finger[:3, 3])
+    return result
+
+
+def angle_deg(rotation):
+    return float(np.degrees(np.arccos(np.clip((np.trace(rotation) - 1) / 2, -1, 1))))
+
+
+def grip_drift(reference, current):
+    shift = np.linalg.norm(current[:3, 3] - reference[:3, 3]) * 1000
+    angle = angle_deg(reference[:3, :3].T @ current[:3, :3])
+    return float(shift), angle
+
+
+def projected_box(pose, width_mm, height_mm, camera):
+    """Project eight part-local corners, with the origin at the centre of the bottom face."""
+    half = width_mm / 2
+    corners = np.array(list(itertools.product((-half, half), (-half, half), (0, height_mm)))) / 1000
+    rays = corners @ pose[:3, :3].T + pose[:3, 3] - camera['eye']
+    forward = np.subtract(camera['target'], camera['eye'])
+    forward = forward / np.linalg.norm(forward)
+    right = np.cross(forward, [0,0,1])
+    right /= np.linalg.norm(right)
+    up = np.cross(right, forward)
+    depth = rays @ forward
+    if np.min(depth) <= 0:
+        return {'in_frame': False, 'bounds_px': None}
+    w, h = camera['resolution']
+    u = w * (.5 + camera['focal_length_mm'] / camera['horizontal_aperture_mm'] * (rays @ right) / depth)
+    v = h * (.5 - camera['focal_length_mm'] / camera['vertical_aperture_mm'] * (rays @ up) / depth)
+    return {'in_frame': bool(u.min() >= 0 and u.max() < w and v.min() >= 0 and v.max() < h),
+            'bounds_px': [float(u.min()), float(v.min()), float(u.max()), float(v.max())]}
+
+
+def insertion_force(stationary_force, moving_force):
+    if not len(stationary_force) or not len(moving_force):
+        raise ValueError('missing pre-contact tare or insertion samples')
+    delta = np.asarray(moving_force) - np.median(stationary_force, axis=0)
+    return float(np.linalg.norm(delta, axis=1).max())
+
+
+def audit(directory, microscope):
+    from micromani_robot_calibration import tcp
+    from micromani_square_quality import square_bore_clearance
+
+    camera = geometry(microscope)['microscope']
+    def lines(name):
+        return [json.loads(line) for line in (directory / name).read_text().splitlines()]
+
+    frames, truth = lines('frames.jsonl'), lines('expert.jsonl')
+    if len(frames) != len(truth) or not frames:
+        raise ValueError(f'unpaired frame streams: public={len(frames)}, expert={len(truth)}')
+    limits = {'free_approach':4, 'pick_approach':1, 'pick_descent':.3, 'close':.3,
+              'lift':1, 'carry':4, 'approach_bore':1, 'align':.3, 'insert':.2, 'release':.3,
+              'retreat':4, 'return_home':4}
+    phases = set()
+    speed, angular, jaw = {}, {}, {}
+    ref = prev = None
+    max_slip = max_turn = max_part_speed = 0.
+    min_wall = None
+    tare, load = [], []
+    view = {}
+    insertion_in_frame = True
+    moving_with_grip = 0
+    for i, (f, t) in enumerate(zip(frames, truth)):
+        stamp, phase = f['simulation_time'], t['phase']
+        if i != f['frame_index'] or i != t['frame_index'] or abs(stamp-t['sim_time_s']) > 1e-6:
+            raise ValueError(f'unpaired frame or timestamp at {i}')
+        phases.add(phase)
+        peg, block, finger = [np.asarray(t[k]) for k in ('peg_pose_m','block_pose_m','finger_pose_m')]
+        measured = f['measured_state']
+        tip = tcp(measured, 'left')
+        if prev is not None:
+            dt = stamp - prev['stamp']
+            if abs(dt - 1/30) > 1e-4:
+                raise ValueError(f'non-contiguous sample at {i}: {dt:.6f} s')
+            p = prev['phase']
+            speed[p] = max(speed.get(p,0), float(np.linalg.norm(tip[:3,3] - prev['tip'][:3,3])) * 1000 / dt)
+            angular[p] = max(angular.get(p,0), angle_deg(tip[:3,:3].T @ prev['tip'][:3,:3]) / dt)
+            jaw[p] = max(jaw.get(p,0), abs(measured[6] - prev['jaw']) * 1000 / dt)
+            for name, pose in [('peg',peg), ('block',block)]:
+                max_part_speed = max(max_part_speed, float(np.linalg.norm(pose[:3,3] - prev[name])) / dt)
+        prev = {'phase':phase, 'stamp':stamp, 'tip':tip, 'jaw':measured[6],
+                'peg':peg[:3,3], 'block':block[:3,3]}
+        if phase == 'carry' and ref is None:
+            ref = relative_pose(finger, peg)
+        if phase in ('align','insert','approach_bore') and ref is not None:
+            slip, angle = grip_drift(ref, relative_pose(finger, peg))
+            max_slip, max_turn = max(max_slip, slip), max(max_turn, angle)
+            moving_with_grip += 1
+        if phase == 'align':
+            tare.append(f['observation_force_torque'][:3])
+        if phase == 'insert':
+            load.append(f['observation_force_torque'][:3])
+            boxes = {'peg':projected_box(peg, t['width_mm'], 5., camera),
+                     'block':projected_box(block, 6., 3., camera)}
+            insertion_in_frame &= all(x['in_frame'] for x in boxes.values())
+            if 'first' not in view:
+                view['first'] = boxes
+            view['last'] = boxes
+            clearance = square_bore_clearance(peg, block, t['width_mm'])
+            if clearance is not None:
+                min_wall = clearance if min_wall is None else min(clearance, min_wall)
+    duration = frames[-1]['timestamp'] - frames[0]['timestamp'] + 1/30
+    peak = insertion_force(tare[-6:], load) if len(tare) >= 6 and load else None
+    angular_limits = {'carry':3., 'free_approach':3., 'pick_approach':1., 'pick_descent':.5,
+                      'approach_bore':1., 'align':.5, 'close':.5, 'return_home':3., 'retreat':3.}
+    home_error = np.abs(np.subtract(frames[-1]['measured_state'], frames[0]['measured_state']))
+    home_tolerance = ([.0001] * 3 + [np.deg2rad(.1)] * 3 + [.0001]) * 2
+    speed_phases = set(speed) & set(limits)
+    angle_phases = set(angular) & set(angular_limits)
+    checks = {
+        'insertion_phases': {'close','lift','carry','align','insert','release','retreat'} <= phases,
+        'returns_home': 'return_home' in phases and bool(np.all(home_error <= home_tolerance)),
+        'duration_63_to_117_s': 63 <= duration <= 117,
+        'translation_speed': bool(speed_phases and all(speed[p] <= limits[p]*1.1 for p in speed_phases)),
+        'rotation_speed': bool(angle_phases and all(angular[p] <= angular_limits[p]*1.1 for p in angle_phases)),
+        'jaw_speed': max(jaw.values(),default=0) <= 1.1,
+        'grip_slip': bool(moving_with_grip and max_slip < .1 and max_turn < 1),
+        'part_speed': max_part_speed < .2,
+        'left_wrist_load': peak is not None and peak < .5,
+        'square_wall': min_wall is not None and min_wall >= 0,
+        'microscope_framing': bool(view and insertion_in_frame)}
+    return dict(frame_count=len(frames), duration_s=duration, sample_hz=30, checks=checks,
+                fail_reasons=[key for key,passed in checks.items() if not passed],
+                speed_by_phase_mm_s=speed, angular_by_phase_deg_s=angular, jaw_by_phase_mm_s=jaw,
+                maximum_part_speed_m_s=max_part_speed, slip_mm=max_slip if moving_with_grip else None,
+                slip_deg=max_turn if moving_with_grip else None, wrist_peak_above_tare_N=peak,
+                wall_clearance_mm=min_wall, visible_boxes=view)
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser(description=__doc__)
+    parser.add_argument('session', type=Path)
+    parser.add_argument('--episode', type=int, default=0)
+    args = parser.parse_args()
+    entry = json.loads((args.session/'session.json').read_text())['episodes'][args.episode]
+    result = audit(args.session/entry['directory'], entry['dataContract']['microscope']['config'])
+    print(json.dumps(result, indent=2, allow_nan=False))
+    raise SystemExit(int(bool(result['fail_reasons'])))

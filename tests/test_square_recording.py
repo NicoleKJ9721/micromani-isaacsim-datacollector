@@ -1,0 +1,47 @@
+import json
+import sys
+import tempfile
+import unittest
+from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
+
+import numpy as np
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT/'isaacsim_tools'))
+from micromani_error_injection import load_config as errors
+from micromani_lerobot_schema import DEFAULT_HOME_ACTION
+from micromani_microscope import load_config as microscope
+from micromani_sim_contract import SimContract
+from micromani_square_recording import SquareRecording
+from test_sim_recording import config
+
+
+class SquareRecordingTests(unittest.TestCase):
+    def test_delay_and_privileged_pose_separation(self):
+        with tempfile.TemporaryDirectory() as temp:
+            dest=Path(temp)/'raw'
+            contract=SimContract(config(),microscope=microscope(),wrist_lowpass=True)
+            job=SquareRecording(dest,Path(__file__),contract,'square pin',errors(),30001,{'slot':2})
+            initial=list(DEFAULT_HOME_ACTION)
+            later=initial.copy()
+            later[0]+=.001
+            job.applied=initial
+            job.errors.on_target(later)
+            for _ in range(64):
+                job.drive(later)
+                self.assertEqual(job.applied,initial)
+            job.drive(later)
+            self.assertEqual(job.applied,later)
+            job.wrist.update([0.]*12,1/960)
+            images={key:(np.zeros(contract.camera_shapes[key],np.uint8),1.) for key in contract.camera_keys}
+            with patch('micromani_square_recording.synchronize_cameras',return_value=images):
+                job.append(SimpleNamespace(current_time=1.),{},initial,later,[0.]*4,{'peg_pose_m':np.eye(4).tolist()})
+            job.finish(None,{'trial_kind':'sensor_check'})
+            folder=dest/'episode_000000'
+            row=json.loads((folder/'frames.jsonl').read_text())
+            self.assertEqual(len(row['images']),5)
+            self.assertNotIn('peg_pose_m',row)
+            self.assertIn('peg_pose_m',json.loads((folder/'expert.jsonl').read_text()))
+            self.assertEqual(json.loads((dest/'session.json').read_text())['episodes'][0]['outcome'],'unlabeled')

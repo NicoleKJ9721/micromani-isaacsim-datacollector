@@ -51,3 +51,18 @@ class SquareMeshTests(unittest.TestCase):
         self.assertTrue(all(not rows for rows in actual['peg'].values()))
         self.assertEqual(actual['holder']['finger1_collision'],[1])
         self.assertEqual(actual['holder']['finger2_visual'],[3])
+
+    def test_right_arm_reads_both_right_finger_surfaces(self):
+        try:
+            from micromani_square_finger_mesh import SquareFingerMeshes
+        except ModuleNotFoundError as e:
+            if e.name=='warp':
+                self.skipTest('requires Warp')
+            raise
+        from unittest.mock import patch
+        triangle=np.array([[0.,0.,0.],[.004,0.,0.],[0.,.004,0.]])
+        with patch('micromani_square_finger_mesh.stage_triangles',return_value=triangle) as read:
+            SquareFingerMeshes.from_stage(None,'/stock',side='right')
+        self.assertEqual([call.args[1] for call in read.call_args_list],
+                         ['/stock/Mesh']+[f'/micromanipulator/link_finger{i}_right/{kind}'
+                                         for i in (1,2) for kind in ('visuals','collisions')])

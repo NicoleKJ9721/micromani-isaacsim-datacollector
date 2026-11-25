@@ -27,11 +27,11 @@ class SquareFingerMeshes:
             self.fingers.append((first, second))
 
     @classmethod
-    def from_stage(cls, stage, peg_path):
+    def from_stage(cls, stage, peg_path, *, side='left'):
         peg = stage_triangles(stage, peg_path+'/Mesh', peg_path)
         fingers = []
         for index in (1,2):
-            path = f'/micromanipulator/link_finger{index}_left'
+            path = f'/micromanipulator/link_finger{index}_{side}'
             fingers.append([stage_triangles(stage, path+'/'+subtree, path) for subtree in ('visuals','collisions')])
         return cls(peg, fingers)
 

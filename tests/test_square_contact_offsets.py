@@ -48,3 +48,18 @@ class SquareContactOffsetsTests(unittest.TestCase):
                 self.assertAlmostEqual(prim.GetAttribute('physxCollision:'+key).Get()*1e6,want,places=5)
         self.assertEqual(peg.GetAttribute('physxCollision:restOffset').Get(),before)
         self.assertFalse(stage.GetRootLayer().dirty)
+
+    def test_operator_left_uses_only_the_right_model_fingers(self):
+        try:
+            from pxr import Usd
+        except ImportError:
+            self.skipTest('requires OpenUSD')
+        stage=Usd.Stage.Open(STAGE_PATH)
+        stage.SetEditTarget(stage.GetSessionLayer())
+        left=configure_square_finger_contacts(stage,rest_um=1.,contact_um=3.)
+        right=configure_square_finger_contacts(stage,rest_um=5.,contact_um=7.,side='right')
+        self.assertEqual(len(right),2)
+        self.assertTrue(all('_right/' in path for path in right))
+        for path in left:
+            self.assertAlmostEqual(stage.GetPrimAtPath(path).GetAttribute('physxCollision:restOffset').Get()*1e6,1.)
+        self.assertFalse(stage.GetRootLayer().dirty)

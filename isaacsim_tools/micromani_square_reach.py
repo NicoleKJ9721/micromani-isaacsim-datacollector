@@ -1,7 +1,7 @@
 """Nominal pickup solution for a square part within the robot travel limits."""
 import numpy as np
 from micromani_lerobot_schema import CONTROL_ORDER, DEFAULT_HOME_ACTION, JOINT_LIMITS
-from micromani_robot_calibration import tcp
+from micromani_robot_calibration import frames, tcp
 
 
 def pickup(base, site, yaw_deg, side, allow_offset):
@@ -30,6 +30,16 @@ def pickup(base, site, yaw_deg, side, allow_offset):
                               center_offset_mm=(offset * 1000).tolist(), tilt_deg=tilt,
                               fk_residual_um=float(residual * 1e6))
     return best[1] if best else None
+
+
+def jaw_offset_xy_mm(base, action, signed_mm):
+    """Offset a pick across the jaws along their physical travel in the tray plane."""
+    opened=np.array(action,copy=True)
+    opened[6]+=.0001
+    finger='link_finger1_left'
+    delta=frames(opened)[finger][:3,3]-frames(action)[finger][:3,3]
+    direction=(base[:3,:3]@delta)[:2]
+    return signed_mm*direction/np.linalg.norm(direction)
 
 
 def square_alignment_target(measured, base, peg_pose, block_pose):

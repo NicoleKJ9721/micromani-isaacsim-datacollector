@@ -78,3 +78,9 @@ def ready_to_unload(floor_gap_mm, wall_gap_mm, loads_n):
     """Require a supported square pin within 5 µm of the seat while both jaws still carry it."""
     return (0. <= floor_gap_mm <= .005 and wall_gap_mm is not None and wall_gap_mm >= 0.
             and len(loads_n) == 2 and min(loads_n) > 0.)
+
+
+def early_single_contact(loads_n, measured_jaw_m, width_mm):
+    """Detect one-sided contact before the normal final 90 µm of per-jaw closing travel."""
+    loaded=[force>1e-5 for force in loads_n]
+    return sum(loaded)==1 and measured_jaw_m*1000>width_mm/2+.090

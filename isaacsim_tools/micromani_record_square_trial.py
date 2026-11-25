@@ -63,7 +63,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         from micromani_square_finger_mesh import SquareFingerMeshes, square_contact_pairs
         from micromani_square_bore_mesh import SquareBoreMesh, support_height, configure_square_seat_contacts
         from micromani_grip_sensing import create_finger_sensors, read_grip_sensors
-        from micromani_square_quality import held_square, square_bore_clearance, axial_sweep_clearance, configure_square_finger_contacts, ready_to_unload
+        from micromani_square_quality import held_square, square_bore_clearance, axial_sweep_clearance, configure_square_finger_contacts, ready_to_unload, early_single_contact
         from micromani_record_session import synchronize_cameras
 
         for setting in ('/exts/isaacsim.core.throttling/enable_async', '/app/asyncRendering',
@@ -89,7 +89,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         from micromani_sim_contract import SimContract
         from micromani_microscope import load_config as microscope_config, apply_to_stage
         from micromani_error_injection import load_config as error_config
-        from micromani_square_reach import pickup, square_alignment_target
+        from micromani_square_reach import pickup, square_alignment_target, jaw_offset_xy_mm
         microscope = microscope_config()
         microscope['target_world_m'] = [.008, -.100, .200]
         apply_to_stage(stage, microscope)
@@ -214,7 +214,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             return dict(phase=phase, peg_pose_m=pr.tolist(), block_pose_m=br.tolist(),
                         finger_pose_m=fr.tolist(), width_mm=width, operator_event=operator_event)
 
-        def move(dest, steps, smooth=False, check_bore=False, cruise_s=None):
+        def move(dest, steps, smooth=False, check_bore=False, cruise_s=None, watch_pick=False):
             nonlocal q, max_speed, last_truth, minimum_clearance_mm, peak_force_n, peak_block_drift_mm
             nonlocal cad_steps, min_cad_wall, min_floor, grip_reference
             for value, name in zip(dest, CONTROL_ORDER):
@@ -268,6 +268,14 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                         check_grasp_batch()
                     _, rounded = read_force_torque(robot, indices, 'HKVL-36A')
                     recording.wrist.update(rounded,1/physics_hz)
+                    if watch_pick and recording.applied[6]*1000>width/2+.090:
+                        loads=read_grip_sensors(sensors)['left']['finger_contact_n']
+                        if max(loads)>1e-5:
+                            measured_jaw=get_control_state(robot,get_dof_names(robot))[6]
+                            if early_single_contact(loads,measured_jaw,width):
+                                check_grasp_batch()
+                                return dict(kind='early_single_contact',sim_time_s=float(world.current_time),
+                                            measured_jaw_mm=measured_jaw*1000,finger_force_N=loads)
                 if check_bore or phase in ('insert','probe','withdraw','release','retreat','return_home'):
                     peg_now, block_now = pose(peg),pose(block)
                     peak_block_drift_mm = max(peak_block_drift_mm,float(np.linalg.norm(block_now[:3,3]-initial_block))*1000)
@@ -390,36 +398,46 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         jaw = width*.0005-overtravel_um*1e-6
         for attempt in range(3):
             planned_offset_mm = 0.
+            offset_xy_mm = np.zeros(2)
             if attempt == 0 and plan.get('retry_pick'):
                 planned_offset_mm = rng.choice((-1.,1.))*rng.uniform(.3,.5)
-                center[0] += planned_offset_mm*.001
-                operator_event = {'kind':'initial_pick_offset','dx_mm':planned_offset_mm}
+                offset_xy_mm = jaw_offset_xy_mm(base,q,planned_offset_mm)
+                center[:2] += offset_xy_mm*.001
+                operator_event = {'kind':'initial_pick_offset','displacement_xy_mm':offset_xy_mm.tolist()}
             mark('pick_approach')
             move(target(.2008,.0031),math.ceil(1.875 * abs(position(q)[2]-.2008)*1e3 / rng.uniform(.75,1.) * physics_hz),smooth=True)
             apply_style()
             mark('pick_descent')
             move(target(.2005,.0031),math.ceil(1.875 * .3 / .25 * physics_hz),smooth=True)
             mark('close')
-            if fit:
-                preclose = width*.0005 + .000090
-                move(target(.2005,preclose),math.ceil(1.875*(.0031-preclose)*1000/.8*physics_hz),smooth=True)
-                close_speed = fit['terminal_jaw_speed_cap_mm_s']
+            early_contact=None
+            if fit or planned_offset_mm:
+                # Enter slow closing before a displaced pin can reach either finger.
+                preclose=width*.0005+(abs(planned_offset_mm)+.090)*.001
+                early_contact=move(target(.2005,preclose),math.ceil(1.875*(.0031-preclose)*1000/.8*physics_hz),
+                                   smooth=True,watch_pick=True)
+                close_speed=fit['terminal_jaw_speed_cap_mm_s'] if fit else .12
             else:
-                close_speed = .8
-            move(target(.2005,jaw),math.ceil(1.875*(q[6]-jaw)*1000/close_speed*physics_hz),smooth=True)
-            move(q, round(.3*physics_hz))
+                close_speed=.8
+            if early_contact is None:
+                early_contact=move(target(.2005,jaw),math.ceil(1.875*(q[6]-jaw)*1000/close_speed*physics_hz),
+                                   smooth=True,watch_pick=True)
+            if early_contact is None:
+                move(q,round(.3*physics_hz))
+            else:
+                operator_event=early_contact
             closed_key = 'closed' if attempt==0 else f'closed_retry{attempt}'
             lift_key = 'lifted' if attempt==0 else f'lifted_retry{attempt}'
             measure(closed_key)
             rise = 0.
-            if rows[closed_key]['passed']:
+            if early_contact is None and rows[closed_key]['passed']:
                 mark('lift')
                 move(target(.2035,jaw),math.ceil(1.875 * 3./.9*physics_hz),smooth=True)
                 move(q,round(.2*physics_hz))
                 lifted = measure(lift_key)
                 rise = 1000 * (lifted - initial)
             picked = bool(2.8 <= rise <= 3.2 and lift_key in rows and rows[lift_key]['passed'])
-            attempts.append(dict(attempt=attempt+1, planned_dx_mm=planned_offset_mm,
+            attempts.append(dict(attempt=attempt+1, planned_displacement_xy_mm=offset_xy_mm.tolist(), early_contact=early_contact,
                                  lifted_mm=rise, closed=closed_key, lifted=lift_key if lift_key in rows else None, passed=picked))
             operator_event = None
             if picked:
@@ -431,7 +449,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             part = pose(peg)[:3,3]
             if abs(part[2]-initial) > .0001 or np.linalg.norm(part[:2]-(home_center[:2]-offset)) > .00025:
                 break
-            operator_event = {'kind':'retry_pick','previous_attempt':attempt+1}
+            operator_event = {'kind':'retry_pick','previous_attempt':attempt+1,'early_contact':early_contact}
             mark('pick_retry')
             opened=q.copy()
             opened[6]=.0031

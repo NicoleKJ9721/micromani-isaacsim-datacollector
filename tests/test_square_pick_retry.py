@@ -3,7 +3,7 @@ from pathlib import Path
 import unittest
 import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'isaacsim_tools'))
-from micromani_square_reach import jaw_offset_xy_mm, pickup
+from micromani_square_reach import jaw_offset_xy_mm, pickup, plan_square_pickup, reachable_pick_offset
 from micromani_square_quality import early_single_contact
 from micromani_robot_calibration import frames
 
@@ -19,6 +19,27 @@ class SquarePickRetryTests(unittest.TestCase):
             got=jaw_offset_xy_mm(base,q,-.47)
             np.testing.assert_allclose(got,-.47*direction/np.linalg.norm(direction),atol=1e-9)
             self.assertGreater(abs(got[1]),.469)
+
+    def test_l1_off_axis_stock_keeps_position_and_gets_a_reachable_pick(self):
+        base=np.eye(4)
+        site=np.array([-.050477184,-.097985620,.2005])
+        yaw=.985072765
+        self.assertIsNone(pickup(base,site,yaw,'left',True))
+        solution=plan_square_pickup(base,site,yaw)
+        self.assertLess(abs(solution['planned_yaw_deg']-yaw),1.)
+        self.assertGreaterEqual(solution['action'][0],0.)
+        np.testing.assert_allclose(solution['target_m'],site+np.array(solution['center_offset_mm'])*.001)
+        self.assertLess(abs(solution['tilt_deg']),2.)
+
+    def test_scheduled_displacement_reverses_at_rail_end(self):
+        base=np.eye(4)
+        q=np.array(pickup(base,np.array([.008,-.1,.2012]),.8,'left',False)['action'])
+        q[0]=0.
+        req=jaw_offset_xy_mm(base,q,-.47)
+        self.assertLess(req[0],0.)
+        result=reachable_pick_offset(base,q,-.47,np.eye(3))
+        np.testing.assert_allclose(result,-req)
+        self.assertAlmostEqual(np.linalg.norm(result),.47)
 
     def test_detects_unilateral_contact_only_while_gap_is_wider_than_pin(self):
         self.assertTrue(early_single_contact([0.,.003],.0024,3.98))

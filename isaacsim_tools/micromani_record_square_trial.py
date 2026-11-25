@@ -89,7 +89,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         from micromani_sim_contract import SimContract
         from micromani_microscope import load_config as microscope_config, apply_to_stage
         from micromani_error_injection import load_config as error_config
-        from micromani_square_reach import pickup, square_alignment_target, jaw_offset_xy_mm
+        from micromani_square_reach import plan_square_pickup, square_alignment_target, reachable_pick_offset
         microscope = microscope_config()
         microscope['target_world_m'] = [.008, -.100, .200]
         apply_to_stage(stage, microscope)
@@ -170,7 +170,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         q = np.array(DEFAULT_HOME_ACTION)
         site = pose(peg)[:3,3].copy()
         site[2] = .2005
-        solution = pickup(base, site, peg_reset['yaw_deg'], 'left', True)
+        solution = plan_square_pickup(base, site, peg_reset['yaw_deg'])
         if solution is None: raise ValueError(f'square pickup outside joint travel: {peg_path}')
         q = np.array(solution['action'])
         offset = np.asarray(solution['center_offset_mm'])[:2]*.001
@@ -401,7 +401,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             offset_xy_mm = np.zeros(2)
             if attempt == 0 and plan.get('retry_pick'):
                 planned_offset_mm = rng.choice((-1.,1.))*rng.uniform(.3,.5)
-                offset_xy_mm = jaw_offset_xy_mm(base,q,planned_offset_mm)
+                offset_xy_mm = reachable_pick_offset(base,np.array(solution['action']),planned_offset_mm,jac)
                 center[:2] += offset_xy_mm*.001
                 operator_event = {'kind':'initial_pick_offset','displacement_xy_mm':offset_xy_mm.tolist()}
             mark('pick_approach')

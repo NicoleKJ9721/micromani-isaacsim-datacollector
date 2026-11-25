@@ -32,6 +32,19 @@ def pickup(base, site, yaw_deg, side, allow_offset):
     return best[1] if best else None
 
 
+def plan_square_pickup(base, site, stock_yaw_deg):
+    """Keep the stock fixed and try progressively smaller wrist yaw near the rail end."""
+    for fraction in (1., .75, .5, .25, 0.):
+        yaw = stock_yaw_deg * fraction
+        if abs(yaw - stock_yaw_deg) > 1.:
+            continue
+        solution = pickup(base, site, yaw, 'left', True)
+        if solution is not None:
+            solution.update(stock_yaw_deg=stock_yaw_deg, planned_yaw_deg=yaw)
+            return solution
+    return None
+
+
 def jaw_offset_xy_mm(base, action, signed_mm):
     """Offset a pick across the jaws along their physical travel in the tray plane."""
     opened=np.array(action,copy=True)
@@ -40,6 +53,18 @@ def jaw_offset_xy_mm(base, action, signed_mm):
     delta=frames(opened)[finger][:3,3]-frames(action)[finger][:3,3]
     direction=(base[:3,:3]@delta)[:2]
     return signed_mm*direction/np.linalg.norm(direction)
+
+
+def reachable_pick_offset(base, pick_action, signed_mm, jac):
+    """Keep the scheduled offset across the jaws and select a side within linear travel."""
+    offset = jaw_offset_xy_mm(base, pick_action, signed_mm)
+    delta = np.linalg.solve(jac, np.r_[offset * .001, 0.])
+    low, high = np.array([JOINT_LIMITS[name] for name in CONTROL_ORDER[:3]]).T
+    for sign in (1., -1.):
+        target = pick_action[:3] + sign * delta
+        if np.all((low <= target) & (target <= high)):
+            return sign * offset
+    raise ValueError('neither side of the scheduled square pick offset is within travel')
 
 
 def square_alignment_target(measured, base, peg_pose, block_pose):

@@ -3,6 +3,44 @@ import itertools
 import numpy as np
 
 
+def tray_body_view(stage, simulation_view):
+    from pxr import UsdPhysics
+    paths = [str(p.GetPath()) for p in stage.GetPrimAtPath('/World/TableParts').GetChildren()
+             if p.HasAPI(UsdPhysics.RigidBodyAPI)]
+    view = simulation_view.create_rigid_body_view(paths)
+    if not paths or sorted(view.prim_paths) != sorted(paths):
+        raise ValueError('live tray rigid bodies differ from the authored tray parts')
+    return view
+
+
+class TrayPartSpeeds:
+    """Track the maximum linear speed of any tray part, including incidental contacts."""
+    def __init__(self, paths):
+        self.paths = list(paths)
+        self.steps = 0
+        self.maximum = 0.
+        self.peak_step = None
+        self.peak_part = None
+
+    def observe(self, velocities, step):
+        velocities = np.asarray(velocities)
+        if velocities.shape != (len(self.paths),6) or not np.isfinite(velocities[:,:3]).all():
+            raise ValueError('missing or invalid tray part linear velocities')
+        speeds = np.linalg.norm(velocities[:,:3], axis=1)
+        index = int(np.argmax(speeds))
+        peak = float(speeds[index])
+        self.steps += 1
+        if self.peak_step is None or peak > self.maximum:
+            self.maximum = peak
+            self.peak_step = step
+            self.peak_part = self.paths[index]
+        return peak < .2
+
+    def report(self):
+        return dict(checked_steps=self.steps,body_count=len(self.paths),body_paths=self.paths,
+                    maximum_m_s=self.maximum,peak_part=self.peak_part,peak_step=self.peak_step)
+
+
 def held_square(peg_pose, finger_axis, contact_points):
     """Measure free length from the insertion end to the nearest loaded contact."""
     up = peg_pose[:3, 2]

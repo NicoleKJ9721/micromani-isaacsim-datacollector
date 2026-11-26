@@ -64,7 +64,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         from micromani_square_finger_mesh import SquareFingerMeshes, square_contact_pairs
         from micromani_square_bore_mesh import PLATE, SquareBoreMesh, support_height, configure_square_seat_contacts
         from micromani_grip_sensing import create_finger_sensors, read_grip_sensors
-        from micromani_square_quality import held_square, square_contact_patch, pick_band_evidence, square_bore_clearance, axial_sweep_clearance, configure_square_finger_contacts, ready_to_unload, early_single_contact
+        from micromani_square_quality import TrayPartSpeeds, tray_body_view, held_square, square_contact_patch, pick_band_evidence, square_bore_clearance, axial_sweep_clearance, configure_square_finger_contacts, ready_to_unload, early_single_contact
         from micromani_record_session import synchronize_cameras
 
         for setting in ('/exts/isaacsim.core.throttling/enable_async', '/app/asyncRendering',
@@ -109,6 +109,8 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         world = World(stage_units_in_meters=1., physics_dt=1 / physics_hz, rendering_dt=1 / 30)
         sensors = create_finger_sensors(dt=1 / physics_hz)
         world.reset()
+        stock_bodies = tray_body_view(stage, world.physics_sim_view)
+        stock_speed = TrayPartSpeeds(stock_bodies.prim_paths)
         if split_fingers:
             hits = live_shape_hits(stage, contact_paths)
             (out/'live_shape_rays.json').write_text(json.dumps(hits,indent=2))
@@ -303,6 +305,10 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                     pose_batch.append([np.r_[pos[0],quat[0]] for pos,quat in body_states])
                     if len(pose_batch) >= 32:
                         check_grasp_batch()
+                    step_number = round(world.current_time * physics_hz)
+                    if not stock_speed.observe(stock_bodies.get_velocities(), step_number):
+                        check_grasp_batch()
+                        raise SquareTrialFailure(f'tray part speed reached {stock_speed.maximum:.6f} m/s on {stock_speed.peak_part} at step {step_number}')
                     _, rounded = read_force_torque(robot, indices, 'HKVL-36A')
                     recording.wrist.update(rounded,1/physics_hz)
                     if watch_pick and recording.applied[6]*1000>width/2+.090:
@@ -348,6 +354,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                         raise SquareTrialFailure(f'left wrist force above pre-contact tare reached {force_n:.4f} N')
 
         def save_trial(result):
+            result['all_tray_part_speed'] = stock_speed.report()
             recording.truth.flush()
             result['observed_behaviour'] = recorded_events(recording.directory,result)
             recording.finish(None if result['passed'] else False,result)
@@ -413,7 +420,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             mark('sensor_check')
             probe = target(.2126,nominal_open)
             move(probe, sensor_frames*ticks_per_frame,smooth=True)
-            result = {'trial_kind':'sensor_check','simulated_task_successes':0,'frames':recording.session.frame_count,
+            result = {'trial_kind':'sensor_check','all_tray_part_speed':stock_speed.report(),'simulated_task_successes':0,'frames':recording.session.frame_count,
                       'seed':seed,'level':level,'slot':slot}
             check_grasp_batch()
             result['finger_mesh_physics_steps'] = mesh_steps

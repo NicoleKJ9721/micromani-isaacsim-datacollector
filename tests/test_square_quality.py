@@ -75,3 +75,29 @@ class SquarePickBandEvidenceTests(unittest.TestCase):
         for edge in (1.99,2.81,float('nan')):
             with self.assertRaises(ValueError):
                 square_pick_heights(.198,edge)
+
+class SquareTrayPartSpeedTests(unittest.TestCase):
+    def test_transient_speed_on_a_third_part_is_attributed_to_its_physics_step(self):
+        from micromani_square_quality import TrayPartSpeeds
+        names = ['block','unhandled_stock','peg']
+        check = TrayPartSpeeds(names)
+        velocities = np.zeros((3,6))
+        velocities[:,3:] = 20.
+        self.assertTrue(check.observe(velocities,1919))
+        velocities[1,:3] = [.0,.12,.16]
+        self.assertFalse(check.observe(velocities,1920))
+        velocities[1,:3] = 0.
+        check.observe(velocities,1921)
+        summary = check.report()
+        self.assertEqual((summary['checked_steps'],summary['body_count']),(3,3))
+        self.assertEqual((summary['peak_part'],summary['peak_step']),('unhandled_stock',1920))
+        self.assertAlmostEqual(summary['maximum_m_s'],.2)
+
+    def test_missing_and_nonfinite_physics_rows_cannot_pass(self):
+        from micromani_square_quality import TrayPartSpeeds
+        check = TrayPartSpeeds(['a','b'])
+        with self.assertRaises(ValueError):
+            check.observe(np.zeros((1,6)),3)
+        data=np.zeros((2,6));data[1,0]=float('nan')
+        with self.assertRaises(ValueError):
+            check.observe(data,3)

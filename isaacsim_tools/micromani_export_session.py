@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import math
 import shutil
+import time
 import uuid
 from pathlib import Path
 import numpy as np
@@ -76,13 +77,47 @@ def export_session(root, output, repo_id, *, image_dtype='image', overwrite=Fals
     return export_sessions([root],output,repo_id,image_dtype=image_dtype,overwrite=overwrite)
 
 
-def export_sessions(roots, output, repo_id, *, image_dtype='image', overwrite=False):
+def follow_square_rows(folder, saved_rows, poll_producer, cameras):
+    """Yield committed exposures and drain the file after the producer exits."""
+    done = False
+    with (folder/'frames.jsonl').open('rb') as stream:
+        while True:
+            position = stream.tell()
+            line = stream.readline()
+            if line.endswith(b'\n'):
+                row = json.loads(line)
+                if row['frame_index'] != len(saved_rows) or set(row['images']) != set(cameras):
+                    raise ValueError('invalid live frame index or camera set')
+                for relative in row['images'].values():
+                    if not (folder/relative).resolve().is_relative_to(folder.resolve()):
+                        raise ValueError('live image path escapes episode')
+                saved_rows.append(row)
+                yield row
+                continue
+            if done:
+                if line:
+                    raise ValueError('partial frame at end of capture')
+                return
+            stream.seek(position)
+            status = poll_producer()
+            if status is None:
+                time.sleep(.1)
+            elif status:
+                raise RuntimeError(f'square capture producer exited with status {status}')
+            else:
+                done = True
+
+
+def export_sessions(roots, output, repo_id, *, image_dtype='image', overwrite=False, poll_square_producer=None):
     """Export saved episodes from separate runs of the same task in the supplied order."""
     from lerobot.datasets.lerobot_dataset import LeRobotDataset
     roots=[Path(root).resolve() for root in roots]
     if not roots or len(set(roots))!=len(roots):
         raise ValueError('expected a nonempty list without duplicate raw sessions')
     output=Path(output).resolve()
+    live = poll_square_producer is not None
+    if live and (len(roots) != 1 or image_dtype != "video" or overwrite):
+        raise ValueError("live square export requires one source and a new video dataset")
     metadata=None
     episodes=[]
     prepared=[]
@@ -97,6 +132,14 @@ def export_sessions(roots, output, repo_id, *, image_dtype='image', overwrite=Fa
         for key in ('task','stage','fps','dataContract'):
             if current[key]!=metadata[key]:
                 raise ValueError(f'different {key} in {root}')
+        if live:
+            episode, = current['episodes']
+            folder = root/episode['directory']
+            if not folder.resolve().is_relative_to(root):
+                raise ValueError('episode path escapes session')
+            contract.validate_metadata(episode['dataContract'])
+            prepared.append((folder, []))
+            continue
         saved=[e for e in current['episodes'] if e['status']=='saved']
         if not saved: raise ValueError('no saved episodes')
         if any(e['status'] in ('recording','interrupted') for e in current['episodes']):
@@ -106,7 +149,7 @@ def export_sessions(roots, output, repo_id, *, image_dtype='image', overwrite=Fa
             episodes.append({**episode,'rawSession':str(root),'lerobotEpisodeIndex':len(episodes)})
     availability=['observation_grip_force' in r for _,rows in prepared for r in rows]
     if any(availability) and not all(availability): raise ValueError('mixed gripping force availability')
-    include_grip=all(availability)
+    include_grip=live or all(availability)
     if include_grip:
         for _,rows in prepared:
             for r in rows:
@@ -121,7 +164,16 @@ def export_sessions(roots, output, repo_id, *, image_dtype='image', overwrite=Fa
             image_writer_threads=0 if video else len(contract.camera_keys), metadata_buffer_size=1,
             streaming_encoding=video, encoder_queue_maxsize=4, encoder_threads=1)
         for folder,rows in prepared:
+            if live:
+                from micromani_square_stream_audit import SquareStreamAudit
+                stream_audit = SquareStreamAudit(root.parent, contract.camera_keys)
+                rows = follow_square_rows(folder,rows,poll_square_producer,contract.camera_keys)
             for row in rows:
+                if live:
+                    if min(finite_vector(row['observation_grip_force'],2)) < 0:
+                        raise ValueError('invalid live gripping force')
+                    if set(row['source_times']) != {'state','force',*contract.camera_keys}:
+                        raise ValueError('missing square sensor timestamp')
                 frame = numeric_features(row,contract)
                 frame['task'] = metadata['task']
                 for camera,key in contract.camera_keys.items():
@@ -129,8 +181,24 @@ def export_sessions(roots, output, repo_id, *, image_dtype='image', overwrite=Fa
                     with Image.open(folder/row['images'][camera]) as img:
                         if img.size != (width, height) or img.mode != 'RGB':
                             raise ValueError(f'expected {width}x{height} RGB image for {camera}')
+                        if live:
+                            stream_audit.image(camera,img)
                         frame[key] = np.array(img)
+                if live:
+                    stream_audit.frame(row)
                 dataset.add_frame(frame)
+            if live:
+                terminal = json.loads((root/'session.json').read_text())
+                final, = terminal['episodes']
+                verdict = json.loads((root.parent/'quality.json').read_text())
+                if final['status'] != 'saved' or not verdict['passed'] or final['quality'] != verdict:
+                    raise ValueError(f"square trial rejected: {verdict.get('fail_reasons')}")
+                checked_folder, checked_rows = read_episode(root,final,terminal,contract)
+                if checked_folder != folder or checked_rows != prepared[0][1]:
+                    raise ValueError('final session differs from streamed frames')
+                episodes.append({**final, 'rawSession':str(root), 'lerobotEpisodeIndex':0})
+                stream_audit.report['terminal'] = True
+                stream_audit.write()
             dataset.save_episode(parallel_encoding=False)
         dataset.finalize(); dataset=None
         provenance={'dataContract':contract.metadata(),'episodes':episodes,
@@ -170,7 +238,7 @@ def export_sessions(roots, output, repo_id, *, image_dtype='image', overwrite=Fa
         if backup is not None:
             report['previous_output_backup'] = backup
         return report
-    except Exception:
+    except BaseException:
         if dataset is not None:
             try: dataset.finalize()
             except Exception: pass

@@ -35,7 +35,12 @@ class InsertionInterrupted(Exception):
         self.reading = dict(reason=reason,height_mm=height_mm,force_N=force_n)
 
 
-def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, physics_hz=None, grip_replay=None, split_fingers=False, pick_height_mm=2.5, formal=False, drive_error_seed=None):
+def validate_fast_clock(fit, physics_hz, split_fingers):
+    if not fit or fit.get('hz') != 1920 or physics_hz != 480 or not split_fingers:
+        raise ValueError('GPU 480 Hz requires the 1920 Hz contact reference and split fingers')
+
+
+def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, physics_hz=None, grip_replay=None, split_fingers=False, pick_height_mm=2.5, formal=False, drive_error_seed=None, gpu_480=False):
     if formal and (schedule is None or sensor_frames):
         raise ValueError('formal square recording requires a scheduled full trial')
     fit = json.loads(grip_replay.read_text()) if grip_replay else None
@@ -44,9 +49,14 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             raise ValueError('expected an independently passed square contact replay')
         if fit.get('peg_collision','stage') != 'stage' or fit['drive_cap_N'] != drive_limit_n:
             raise ValueError('square stock collider or jaw drive differs from calibrated replay')
+    if gpu_480:
+        validate_fast_clock(fit, physics_hz, split_fingers)
+    elif fit is not None:
         if physics_hz is not None and physics_hz != fit['hz']:
             raise ValueError('physics rate differs from calibrated replay')
         physics_hz = fit['hz']
+    elif physics_hz == 480:
+        raise ValueError('select --gpu-480 for the tested 480 Hz solver')
     physics_hz = physics_hz or 960
     rest_um = fit['rest_um'] if fit else 1.5
     contact_um = rest_um+2. if fit else 3.
@@ -56,6 +66,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         drive_error_seed = square_drive_error_seed(seed)
     plan = square_plan_entry(json.loads(schedule.read_text())['rows'],seed,level,slot) if schedule else {}
     recording = None
+    phase_cost = None
     rng = random.Random(seed)
     from isaacsim import SimulationApp
     app = SimulationApp({'headless': True, 'renderer': 'RaytracedLighting'})
@@ -126,7 +137,29 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         stage.GetPrimAtPath(peg_path).GetAttribute('physxRigidBody:sleepThreshold').Set(1e-8)
         world = World(stage_units_in_meters=1., physics_dt=1 / physics_hz, rendering_dt=1 / 30)
         sensors = create_finger_sensors(dt=1 / physics_hz)
+        if gpu_480:
+            from pxr import PhysxSchema
+            context = world.get_physics_context()
+            scene_api = PhysxSchema.PhysxSceneAPI.Get(stage, context.prim_path)
+            context.enable_gpu_dynamics(True)
+            context.set_broadphase_type('GPU')
+            context.set_solver_type('TGS')
+            context.enable_ccd(True)
+            scene_api.CreateEnableStabilizationAttr().Set(False)
+            scene_api.CreateEnableExternalForcesEveryIterationAttr().Set(True)
         world.reset()
+        if gpu_480:
+            engine = dict(gpu_dynamics=bool(context.is_gpu_dynamics_enabled()),
+                          broadphase=context.get_broadphase_type(), solver=context.get_solver_type(),
+                          external_forces_every_iteration=bool(scene_api.GetEnableExternalForcesEveryIterationAttr().Get()),
+                          stabilization=bool(scene_api.GetEnableStabilizationAttr().Get()),
+                          scene_ccd=bool(scene_api.GetEnableCCDAttr().Get()),
+                          physics_dt=world.get_physics_dt())
+            (out/'active_engine.json').write_text(json.dumps(engine, indent=2))
+            if (not engine['gpu_dynamics'] or engine['broadphase'].upper() != 'GPU'
+                    or engine['solver'].upper() != 'TGS' or not engine['external_forces_every_iteration']
+                    or engine['stabilization'] or not math.isclose(engine['physics_dt'], 1/480, abs_tol=1e-9)):
+                raise RuntimeError(f'480 Hz solver settings were not applied: {engine}')
         stock_bodies = tray_body_view(stage, world.physics_sim_view)
         stock_paths = list(stock_bodies.prim_paths)
         stock_speed = TrayPartSpeeds(stock_paths)
@@ -202,6 +235,24 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             if tray_hits:
                 raise SquareTrialFailure(f'square peg intersects tray at physics step {tray_hits[0]}')
             pose_batch.clear()
+        if gpu_480:
+            from collections import defaultdict
+            from functools import wraps
+            from time import perf_counter
+            phase = 'setup'
+            phase_cost = defaultdict(lambda: defaultdict(float))
+            def timed(label, operation):
+                @wraps(operation)
+                def measured(*args, **kwargs):
+                    start = perf_counter()
+                    try:
+                        return operation(*args, **kwargs)
+                    finally:
+                        phase_cost[phase][label] += perf_counter() - start
+                return measured
+            world.step = timed('physics_world_step_s', world.step)
+            world.render = timed('render_s', world.render)
+            check_grasp_batch = timed('CAD_batch_s', check_grasp_batch)
         robot = Articulation(ARTICULATION_ROOT)
         robot.initialize()
         indices = {n: i for i, n in enumerate(get_dof_names(robot))}
@@ -466,9 +517,13 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                              seat_contact_model={'floor_rest_um':3.,'holder_rest_um':2.,'holder_contact_um':4.},
                              finger_contact_model={'paths':contact_paths,'rest_um':rest_um,'contact_um':contact_um,'grip_replay':str(grip_replay) if fit else None},initial_pickup=solution,operator_style=style if not sensor_frames else None,schedule=plan,
                              data_origin='scripted_square_peg_simulation',loaded_turn=loaded_turn._asdict())
+        if gpu_480:
+            randomization['physics_engine'] = engine
         scene_poses = SquareScenePoses(world.physics_sim_view.create_articulation_view(ARTICULATION_ROOT), stock_bodies)
         recording = SquareRecording(out/'raw',STAGE_PATH,contract,'I03 方轴插入方孔 / square peg insertion',
                                     error_config(),drive_error_seed,randomization,physics_hz=physics_hz,scene_poses=scene_poses)
+        if gpu_480:
+            recording.capture = timed('capture_and_prior_commit_s', recording.capture)
         recording.applied = q.tolist()
         _, rounded = read_force_torque(robot,indices,'HKVL-36A')
         recording.wrist.update(rounded,1/physics_hz)
@@ -832,6 +887,11 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         sys.stderr.flush()
         raise
     finally:
+        try:
+            if phase_cost is not None:
+                (out/'phase_wall_seconds.json').write_text(json.dumps(phase_cost,indent=2))
+        except OSError as error:
+            print(f'Could not write phase timings: {error}', file=sys.stderr)
         app.close()
 
 
@@ -845,10 +905,11 @@ if __name__ == '__main__':
     parser.add_argument('--sensor-frames', type=int, default=0, help='commission five camera streams without running an insertion')
     parser.add_argument('--drive-error-seed', type=int, help='reproduce the drive errors of a recorded episode')
     parser.add_argument('--schedule', type=Path, help='T3 schedule with the exact seed and pocket')
-    parser.add_argument('--physics-hz', type=int, choices=(960,1920))
+    parser.add_argument('--gpu-480', action='store_true', help='use the tested GPU TGS settings at 480 Hz')
+    parser.add_argument('--physics-hz', type=int, choices=(480,960,1920))
     parser.add_argument('--grip-replay',type=Path,help='use jaw drive, solver clock and contact settings from a passed square pickup')
     parser.add_argument('--split-fingers',action='store_true',help='use separate SDFs for each model-left tip and shank')
     parser.add_argument('--pick-height-mm',type=float,default=2.5,help='closed square pickup height above tray, 2.0 to 2.8 mm')
     parser.add_argument('--formal',action='store_true',help='label scheduled trials with their verified outcome and count passing demonstrations')
     args=parser.parse_args()
-    sys.exit(0 if main(args.out,args.drive_limit_n,args.level,args.slot,args.seed,args.sensor_frames,args.schedule,args.physics_hz,args.grip_replay,args.split_fingers,args.pick_height_mm,formal=args.formal,drive_error_seed=args.drive_error_seed) else 1)
+    sys.exit(0 if main(args.out,args.drive_limit_n,args.level,args.slot,args.seed,args.sensor_frames,args.schedule,args.physics_hz,args.grip_replay,args.split_fingers,args.pick_height_mm,formal=args.formal,drive_error_seed=args.drive_error_seed,gpu_480=args.gpu_480) else 1)

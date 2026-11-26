@@ -18,7 +18,7 @@ This repository contains the MicroMani bimanual micromanipulator URDF assets, Is
 
 每帧包含全局、左腕、右腕、显微全图和显微局部五路图像，以及 14 轴状态与动作、双腕六维力/力矩和夹持力。三条示范均通过物理检查、LeRobot 数据读回和五路视频逐帧核对。训练数据及验收报告保存在采集主机的 `outputs/collection/T3_formal_exports/batch_01/`。仓库提供场景、代码和采集配置。[采集流程](docs/SIM_RECORDING_WORKFLOW.md)
 
-**单条耗时。** 在 RTX 4070 Laptop GPU 上，以 480 Hz 物理步频复测 F1-1，完整采集用时 **12 分 06 秒**，从启动到训练数据验收完成共 **16 分 08 秒**。这次计时复用了编号 `30000` 的任务条件，正式样本数仍为 3 条。480 Hz 并行写帧与编码的完整试验启动脚本目前保存在采集主机。
+**单条耗时。** 在 RTX 4070 Laptop GPU 上，以 480 Hz 物理步频复测 F1-1，完整采集用时 **12 分 06 秒**，从启动到训练数据验收完成共 **16 分 08 秒**。这次计时复用了编号 `30000` 的任务条件，正式样本数仍为 3 条。这一计时来自原试采。仓库入口已整合相同的求解器配置、异步写帧、边采边编码和逐帧验收，换机步骤见下文。
 
 **并行采集。** 四工位短测已在同一仿真时刻读出 20 路图像。切换一个工位的照明仍会改变相邻工位的画面，下一步是验证光照隔离，再用四条独立的完整装配测量批量耗时。
 
@@ -41,6 +41,67 @@ This repository contains the MicroMani bimanual micromanipulator URDF assets, Is
 ```bash
 "$HOME/isaacsim-5.1.0/isaac-sim.sh" --exec "$PWD/scripts/open_default_stage.py"
 ```
+
+## 换机安装、验证和继续采集（方轴 T3，480 Hz）
+
+### 1. 安装两套运行环境
+
+在带 NVIDIA RTX 显卡的 Linux 工作站上安装与原机相同的 Isaac Sim **5.1.0 工作站版**，按官方说明配置驱动并验证安装。以下示例假设解压到 `~/isaacsim-5.1.0`，可通过 `ISAAC_SIM_ROOT` 指定其他目录。默认 USD 和它依赖的模型、碰撞资产及纹理随 `main` 分支提供。[NVIDIA 工作站安装说明](https://docs.isaacsim.omniverse.nvidia.com/5.1.0/installation/install_workstation.html)
+
+在新机准备 Python 3.12（含 `venv`），进入仓库根目录执行。物理仿真使用 Isaac Sim 自带的 `python.sh`；视频导出、读回和验收使用单独的 LeRobot 环境。原机验证版本为 Python 3.12.16、LeRobot 0.7.0 和 PyAV 15.1.0。
+
+```bash
+git clone https://github.com/NicoleKJ9721/micromani-isaacsim-datacollector.git
+cd micromani-isaacsim-datacollector
+export ISAAC_SIM_ROOT="$HOME/isaacsim-5.1.0"
+python3.12 -m venv .venv-lerobot
+.venv-lerobot/bin/python -m pip install -r requirements-sim.txt 'av==15.1.0'
+nvidia-smi
+```
+
+### 2. 迁移已有进度并做只读验证
+
+从旧机复制正式训练导出及已验收编号索引。下面的 SSH 地址和旧仓库路径按实际位置替换。三个已验收编号是 `30000`、`30001`、`30002`。如果后来使用下文入口产生了其他正式样本，还应迁移各自的 `formal/<seed>/attempt_*/completed.json`、`training/` 和验收报告，并沿用同一个 `--session` 目录布局。
+
+```bash
+OLD_HOST=nkj@192.168.1.10
+OLD_REPO=Projects/MicroManiURDF
+mkdir -p outputs/collection
+rsync -a "$OLD_HOST:$OLD_REPO/outputs/collection/T3_formal_exports" outputs/collection/
+rsync -a "$OLD_HOST:$OLD_REPO/outputs/collection/T3_first_three_verified_training_episodes.json" outputs/collection/
+
+.venv-lerobot/bin/python scripts/collect_square_480.py --check --seed 30021
+LEROBOT_PYTHON="$PWD/.venv-lerobot/bin/python" bash scripts/run_sim_checks.sh
+(
+set -e
+for seed in 30000 30001 30002; do
+  HF_HUB_OFFLINE=1 .venv-lerobot/bin/python scripts/verify_square_training.py \
+    "outputs/collection/T3_formal_exports/batch_01/seed_$seed"
+done
+)
+```
+
+`--check` 检查 GPU、Isaac 的 USD 依赖、材质库、视频编码器和可用空间，全程不启动采集。最后一条命令从新目录用 LeRobot 读取首、中、末帧，逐行核对状态、动作和力觉，并完整解码五路视频、核对时间戳；无需访问旧机的原始 PNG。三个编号的预期帧数依次为 **3,060、3,401、2,697**。
+
+### 3. 准备好后，按工作站和编号启动一条
+
+在新机先用 `30000` 做试采，确认五路图像、力觉、物理检查和耗时。下面的命令会启动仿真。没有 `--formal` 的试采写入 `commissioning/`，独立于正式数据。两台机器分配不同的正式编号；旧机暂停的 `30012` 和 `30011` 都应视为占用中。需要跨机重做未完成任务时，从同一编号的取料阶段重新开始。
+
+```bash
+export OMP_NUM_THREADS=1 OPENBLAS_NUM_THREADS=1 MKL_NUM_THREADS=1
+.venv-lerobot/bin/python scripts/collect_square_480.py --record --seed 30000
+```
+
+试采验收后，可以用未占用的计划编号开始正式采集，例如 `30021`。入口从计划表读取对应档位和槽位，已在迁移索引或本机同一会话中验收的正式编号会自动跳过。[方轴任务计划表](config/square_collection_schedule.json)
+
+```bash
+.venv-lerobot/bin/python scripts/collect_square_480.py --record --formal --seed 30021 \
+  --accepted-index outputs/collection/T3_first_three_verified_training_episodes.json
+```
+
+结果默认位于 `outputs/collection/T3_gpu480/{commissioning,formal}/<seed>/attempt_*/`，可用 `--session` 改到数据盘。每次重试创建新目录。`trial/active_engine.json` 记录实际求解器和步长，`trial/live_stream_check.json` 记录图像与夹持力检查，`trial/quality.json` 记录装配和碰撞检查。训练数据在 `training/`；完成整段数据读回、逐帧图像比对后才写入 `encoded_rgb.json` 和 `completed.json`。后者给出采集、导出验收和最终完成三个时间点相对启动的秒数。
+
+单条试采原始 PNG 实测约 5–6.3 GB。默认预留 8 GiB 空间，启动时另需 7 GiB 写入余量。运行中若低于预留值会停止采集，可用 `--reserve-gib` 调整。入口保留原图供复核。清理前先确认本次 `completed.json`、`encoded_rgb.json` 和可读的 `training/` 均已落盘。
 
 ## What Is Included
 

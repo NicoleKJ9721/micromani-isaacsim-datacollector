@@ -14,7 +14,7 @@ def observed_events(frames, quality):
                  preventive_corrections=0,pauses=0,lateral_adjustments=0,witnesses=[])
     withdrawal=None
     previous=None
-    last_close=retry_from=widest=close_start=None
+    last_close=retry_from=widest_mm=close_start=None
     insertion_pending=None
     for frame in frames:
         info=frame.get('operator_event') or {}
@@ -49,17 +49,17 @@ def observed_events(frames, quality):
             gap=(frame['reported_jaw_gap_mm'],frame['measured_jaw_gap_mm'])
             if phase=='pick_retry' and (previous is None or previous[0]!='pick_retry'):
                 retry_from=last_close
-                widest=gap
-            if retry_from is not None and phase!='close':
-                widest=max(widest,gap)
+                widest_mm=retry_from[1] if retry_from is not None else None
+            if retry_from is not None and phase!='close' and gap[0]>retry_from[0]:
+                widest_mm=max(widest_mm,gap[1])
             if phase=='close':
                 if previous is None or previous[0]!='close':
                     close_start=gap
-                if (retry_from is not None and widest[0]>retry_from[0] and widest[1]>retry_from[1]
+                if (retry_from is not None and widest_mm>retry_from[1]
                         and gap[0]<close_start[0] and gap[1]<close_start[1]):
                     summary['pickup_retries']+=1
                     summary['witnesses'].append(dict(kind='repeated_close',frame=frame['frame_index'],
-                        time_s=frame['sim_time_s'],first_close_mm=retry_from[1],reopened_mm=widest[1],
+                        time_s=frame['sim_time_s'],first_close_mm=retry_from[1],reopened_mm=widest_mm,
                         second_close_start_mm=close_start[1],second_close_mm=gap[1]))
                     retry_from=None
                 last_close=gap

@@ -70,6 +70,19 @@ class ObservedEventsTests(unittest.TestCase):
         self.assertEqual(result['pickup_retries'],1)
         self.assertEqual(result['witnesses'][0]['frame'],4)
 
+    def test_retry_uses_a_frame_with_both_reported_and_measured_reopening(self):
+        phases = ['close','pick_retry','pick_approach','close','close']
+        def run(gaps):
+            frames = [dict(row(i,p),reported_jaw_gap_mm=a,measured_jaw_gap_mm=b)
+                      for i,(p,(a,b)) in enumerate(zip(phases,gaps))]
+            return observed_events(frames,{})
+        gaps = [(5.,5.),(5.2,4.9),(5.1,5.15),(5.1,5.15),(4.95,4.98)]
+        result = run(gaps)
+        self.assertEqual(result['pickup_retries'],1)
+        self.assertEqual(result['witnesses'][0]['reopened_mm'],5.15)
+        gaps[2] = (4.95,5.15)
+        self.assertEqual(run(gaps)['pickup_retries'],0)
+
     def test_requires_reentry_after_a_measured_interruption(self):
         frames=[row(0,'close'),row(1,'pick_retry','retry_pick'),row(2,'pick_approach'),
                 row(3,'close'),row(4,'insert'),row(5,'withdraw','insertion_retry',reason='stalled',attempt=2),

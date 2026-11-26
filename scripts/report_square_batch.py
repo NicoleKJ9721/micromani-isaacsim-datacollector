@@ -25,13 +25,15 @@ def read_attempt(directory):
         init = json.loads((root/'physics_initialization.json').read_text())
         if init['valid'] is not True:
             raise ValueError(f'invalid physics initialization: {root}')
+    accepted = quality['counted_as_accepted_demonstration']
     engine_file=root.parent/'engine.physics.json'
-    if root.name == 'trial' and engine_file.exists():
+    if accepted and not engine_file.is_file():
+        raise ValueError(f'missing physics engine result for accepted trial: {root}')
+    if accepted or (root.name == 'trial' and engine_file.is_file()):
         engine=json.loads(engine_file.read_text())
         if not engine['physics_log_clean'] or engine['child_exit_code'] != 0:
             raise ValueError(f'invalid physics engine run: {root}')
     passed = quality['passed']
-    accepted = quality['counted_as_accepted_demonstration']
     if ((accepted and (not passed or episode['outcome'] != 'success'))
         or (passed and episode['outcome'] == 'failure') or (not passed and episode['outcome'] != 'failure')):
         raise ValueError(f'inconsistent trial outcome: {root}')

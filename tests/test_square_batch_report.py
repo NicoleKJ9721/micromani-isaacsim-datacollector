@@ -75,3 +75,13 @@ class TestSquareBatchReport(unittest.TestCase):
             (root.parent/'engine.physics.json').write_text(json.dumps(dict(physics_log_clean=False,child_exit_code=2)))
             with self.assertRaisesRegex(ValueError,'invalid physics'):
                 read_attempt(root)
+            engine=root.parent/'engine.physics.json'
+            engine.unlink()
+            quality.update(passed=True,fail_reasons=[],counted_as_accepted_demonstration=True)
+            episode['outcome']='success'
+            (root/'raw/session.json').write_text(json.dumps(dict(fps=30,episodes=[episode])))
+            (root/'quality.json').write_text(json.dumps(quality))
+            with self.assertRaisesRegex(ValueError,'missing physics engine result'):
+                read_attempt(root)
+            engine.write_text(json.dumps(dict(physics_log_clean=True,child_exit_code=0)))
+            self.assertTrue(read_attempt(root)['accepted'])

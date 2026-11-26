@@ -61,6 +61,19 @@ class SquarePilotResumeTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             select_rows(rows,30002,2,None)
 
+    def test_formal_order_samples_pockets_and_tiers_without_changing_seed_assignments(self):
+        schedule=Path(__file__).resolve().parents[1]/'config/square_collection_schedule.json'
+        rows=json.loads(schedule.read_text())['rows']
+        planned=select_rows(rows,30000,200,None)
+        actual=select_rows(rows,30000,200,None,formal=True)
+        self.assertEqual(sorted(actual,key=lambda row:row['seed']),planned)
+        self.assertEqual([row['batch'] for row in actual],[row['batch'] for row in planned])
+        for batch in {row['batch'] for row in planned}:
+            tiers=lambda group:[row['tier'] for row in group if row['batch']==batch]
+            self.assertNotEqual(tiers(actual),tiers(planned))
+        self.assertEqual(select_rows(list(reversed(rows)),30000,200,None,formal=True),actual)
+        self.assertEqual(select_rows(rows,30003,1,1,formal=True),[planned[3]])
+
     def test_a_passing_commissioning_run_is_rerecorded_for_formal_collection(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)/'batch'

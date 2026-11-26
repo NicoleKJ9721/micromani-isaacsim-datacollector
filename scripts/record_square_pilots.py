@@ -1,6 +1,7 @@
 """Record the scheduled T3 square insertion pilots on Isaac Sim, resuming at episode boundaries."""
 import argparse
 import fcntl
+import hashlib
 import json
 from pathlib import Path
 import subprocess
@@ -9,12 +10,15 @@ import sys
 ROOT=Path(__file__).resolve().parents[1]
 
 
-def select_rows(rows,seed,count,level):
+def select_rows(rows,seed,count,level,formal=False):
     choices=sorted((r for r in rows if r['task']=='T3' and r['seed']>=seed
                     and (level is None or r['tier']==level)),key=lambda r:r['seed'])
     selected=choices[:count]
     if count<1 or len(selected)!=count or len({r['seed'] for r in selected})!=count:
         raise ValueError('not enough unique T3 schedule entries for the requested seed, level and count')
+    if formal:
+        # Shuffle within each batch while preserving the order of remaining seeds on resume.
+        selected.sort(key=lambda row:(row['batch'],hashlib.sha256(f"square-order-{row['seed']}".encode()).digest()))
     return selected
 
 
@@ -73,7 +77,7 @@ def main():
     schedule=args.schedule.resolve()
     replay=args.grip_replay.resolve()
     fit=json.loads(replay.read_text())
-    rows=select_rows(json.loads(schedule.read_text())['rows'],args.seed,args.count,args.level)
+    rows=select_rows(json.loads(schedule.read_text())['rows'],args.seed,args.count,args.level,formal=args.formal)
     def launch(row,folder,lockfd):
         # The supervisor holds the writer lock if the driver is interrupted while Isaac is still running.
         command=[sys.executable,str(ROOT/'scripts/run_checked_square_sim.py'),str(folder/'engine.log'),

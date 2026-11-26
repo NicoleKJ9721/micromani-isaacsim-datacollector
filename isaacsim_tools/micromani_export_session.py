@@ -32,12 +32,9 @@ def read_episode(root, episode, metadata, contract):
         finite_vector(row['observation_state'],14); validate_action(row['action'])
         finite_vector(row['observation_force_torque'],12)
         contract.to_dataset(row['observation_state']); contract.to_dataset(row['action'])
-        for camera,(height,width,_) in contract.camera_shapes.items():
+        for camera in contract.camera_keys:
             path=folder/row['images'][camera]
             if not path.resolve().is_relative_to(folder.resolve()): raise ValueError('image path escapes episode')
-            with Image.open(path) as img:
-                img.load()
-                if img.size!=(width,height) or img.mode!='RGB': raise ValueError(f'expected {width}x{height} RGB image for {camera}')
     return folder,rows
 
 
@@ -118,15 +115,21 @@ def export_sessions(roots, output, repo_id, *, image_dtype='image', overwrite=Fa
     staging=output.with_name(output.name+'.staging-'+uuid.uuid4().hex)
     dataset=None
     try:
+        video = image_dtype == 'video'
         dataset=LeRobotDataset.create(repo_id=repo_id,fps=metadata['fps'],root=staging,
-            robot_type='micromani_isaac',features=contract.features(image_dtype,include_grip=include_grip),use_videos=image_dtype=='video',
-            image_writer_processes=0,image_writer_threads=len(contract.camera_keys),metadata_buffer_size=1)
+            robot_type='micromani_isaac',features=contract.features(image_dtype,include_grip=include_grip),use_videos=video,
+            image_writer_threads=0 if video else len(contract.camera_keys), metadata_buffer_size=1,
+            streaming_encoding=video, encoder_queue_maxsize=4, encoder_threads=1)
         for folder,rows in prepared:
             for row in rows:
                 frame = numeric_features(row,contract)
                 frame['task'] = metadata['task']
                 for camera,key in contract.camera_keys.items():
-                    with Image.open(folder/row['images'][camera]) as img: frame[key]=np.array(img)
+                    height, width, _ = contract.camera_shapes[camera]
+                    with Image.open(folder/row['images'][camera]) as img:
+                        if img.size != (width, height) or img.mode != 'RGB':
+                            raise ValueError(f'expected {width}x{height} RGB image for {camera}')
+                        frame[key] = np.array(img)
                 dataset.add_frame(frame)
             dataset.save_episode(parallel_encoding=False)
         dataset.finalize(); dataset=None

@@ -48,6 +48,18 @@ class MultiSessionExportTests(unittest.TestCase):
             self.assertEqual([e['lerobotEpisodeIndex'] for e in meta['episodes']],[0,1])
             self.assertEqual([e['index'] for e in meta['episodes']],[0,0])
 
+    def test_video_export_streams_two_episodes_without_intermediate_pngs(self):
+        from unittest.mock import patch
+        from lerobot.datasets.dataset_writer import DatasetWriter
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp)
+            roots = [self.source(base, 'a', 10), self.source(base, 'b', 60)]
+            with patch.object(DatasetWriter, '_save_image', side_effect=AssertionError('wrote a temporary PNG')):
+                report = export_sessions(roots, base/'out', 'local/stream_test', image_dtype='video')
+            self.assertTrue(report['reload_verified'])
+            self.assertEqual(report['frames'], 4)
+            self.assertEqual(report['decoded_camera_images'], 4 * len(SimContract(config(), version=V3_VERSION).camera_keys))
+
     def test_duplicate_sources_or_different_tasks_do_not_create_output(self):
         with tempfile.TemporaryDirectory() as tmp:
             base=Path(tmp);a=self.source(base,'a',10);b=self.source(base,'b',20,task='different')

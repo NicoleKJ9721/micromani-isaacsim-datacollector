@@ -12,8 +12,20 @@ from micromani_record_session import synchronize_cameras
 from micromani_wrist_filter import WristLowpass
 
 
+class SquareScenePoses:
+    """World transforms in PhysX order for replay of a square-task frame."""
+    def __init__(self, articulation, stock):
+        self.articulation = articulation
+        self.stock = stock
+        self.paths = list(articulation.link_paths[0]) + list(stock.prim_paths)
+
+    def read(self):
+        links = self.articulation.get_link_transforms()[0]
+        return np.concatenate((links, self.stock.get_transforms())).tolist()
+
+
 class SquareRecording:
-    def __init__(self, root, stage_path, contract, task, errors, seed, randomization, physics_hz=960):
+    def __init__(self, root, stage_path, contract, task, errors, seed, randomization, physics_hz=960, *, scene_poses=None):
         self.contract = contract
         path = Path(stage_path).resolve()
         self.session = EpisodeSession(root, contract, fps=30, task=task,
@@ -22,7 +34,12 @@ class SquareRecording:
         params = self.errors.sampled()
         params['grasp_pose_offset_applied'] = True
         params['rotary_repeatability_profile'] = 'stroke_fraction_before_command_delay'
-        self.session.start(extra={'errorInjection':params, 'randomization': randomization})
+        self.scene_poses = scene_poses
+        metadata = {'errorInjection':params, 'randomization':randomization}
+        if scene_poses is not None:
+            metadata['scenePoseLayout'] = {'paths':scene_poses.paths, 'frame':'world', 'positionUnit':'m',
+                                           'fields':['x','y','z','qx','qy','qz','qw']}
+        self.session.start(extra=metadata)
         self.directory = self.session.root / self.session.active['directory']
         self.truth = (self.directory/'expert.jsonl').open('x')
         self.delay = DelayLine(self.errors.latency_frames * (physics_hz//30))
@@ -55,6 +72,8 @@ class SquareRecording:
             Image.fromarray(rgb).save(output,format='PNG',compress_level=1)
             images[name] = output.getvalue()
             times[name] = stamp
+        if self.scene_poses is not None:
+            privileged = dict(privileged, scene_poses=self.scene_poses.read())
         state = list(self.applied)
         for jaw in (6, 13):
             state[jaw] = measured[jaw]

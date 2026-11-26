@@ -96,7 +96,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         for index in (1, 2):
             joint = stage.GetPrimAtPath(f'/micromanipulator/joints/joint_finger{index}_left')
             UsdPhysics.DriveAPI.Get(joint, 'linear').GetMaxForceAttr().Set(drive_limit_n)
-        from micromani_square_recording import SquareRecording
+        from micromani_square_recording import SquareRecording, SquareScenePoses
         from micromani_square_randomization import lights, reset_square, operator_style
         from micromani_sim_contract import SimContract
         from micromani_microscope import load_config as microscope_config, apply_to_stage
@@ -438,8 +438,9 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                              seat_contact_model={'floor_rest_um':3.,'holder_rest_um':2.,'holder_contact_um':4.},
                              finger_contact_model={'paths':contact_paths,'rest_um':rest_um,'contact_um':contact_um,'grip_replay':str(grip_replay) if fit else None},initial_pickup=solution,operator_style=style if not sensor_frames else None,schedule=plan,
                              data_origin='scripted_square_peg_simulation')
+        scene_poses = SquareScenePoses(world.physics_sim_view.create_articulation_view(ARTICULATION_ROOT), stock_bodies)
         recording = SquareRecording(out/'raw',STAGE_PATH,contract,'I03 方轴插入方孔 / square peg insertion',
-                                    error_config(),drive_error_seed,randomization,physics_hz=physics_hz)
+                                    error_config(),drive_error_seed,randomization,physics_hz=physics_hz,scene_poses=scene_poses)
         recording.applied = q.tolist()
         _, rounded = read_force_torque(robot,indices,'HKVL-36A')
         recording.wrist.update(rounded,1/physics_hz)

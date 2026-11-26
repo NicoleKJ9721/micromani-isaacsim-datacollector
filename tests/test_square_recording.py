@@ -19,11 +19,27 @@ from test_sim_recording import config
 
 
 class SquareRecordingTests(unittest.TestCase):
+    def test_replay_pose_layout_matches_native_link_and_stock_order(self):
+        from micromani_square_recording import SquareScenePoses
+
+        # PhysX view order need not match USD traversal or alphabetical order.
+        robot=np.array([[[.1,0.,0.,0.,0.,0.,1.],[.2,0.,0.,0.,0.,0.,1.]]],np.float32)
+        stock=np.array([[0.,.3,0.,0.,0.,0.,1.]],np.float32)
+        scene=SquareScenePoses(SimpleNamespace(link_paths=[['/wrist','/base']],get_link_transforms=lambda:robot),
+                               SimpleNamespace(prim_paths=['/pin'],get_transforms=lambda:stock))
+        self.assertEqual(scene.paths,['/wrist','/base','/pin'])
+        snapshot=scene.read()
+        robot[0,0,0]=0.
+        self.assertAlmostEqual(snapshot[0][0],.1)
+        np.testing.assert_array_equal(snapshot[1:],np.concatenate((robot[0,1:],stock)))
+
     def test_delay_and_privileged_pose_separation(self):
         with tempfile.TemporaryDirectory() as temp:
             dest=Path(temp)/'raw'
             contract=SimContract(config(),microscope=microscope(),wrist_lowpass=True)
-            job=SquareRecording(dest,Path(__file__),contract,'square pin',errors(),30001,{'slot':2})
+            pose=[[.1,0.,0.,0.,0.,0.,1.]]
+            scene=SimpleNamespace(paths=['/pin'],read=lambda:pose)
+            job=SquareRecording(dest,Path(__file__),contract,'square pin',errors(),30001,{'slot':2},scene_poses=scene)
             initial=list(DEFAULT_HOME_ACTION)
             later=initial.copy()
             later[0]+=.001
@@ -52,6 +68,9 @@ class SquareRecordingTests(unittest.TestCase):
             row=json.loads((folder/'frames.jsonl').read_text())
             self.assertEqual(len(row['images']),5)
             self.assertNotIn('peg_pose_m',row)
+            self.assertNotIn('scene_poses',row)
+            self.assertEqual(json.loads((folder/'expert.jsonl').read_text())['scene_poses'],pose)
+            self.assertEqual(json.loads((dest/'session.json').read_text())['episodes'][0]['scenePoseLayout']['paths'],['/pin'])
             self.assertIn('peg_pose_m',json.loads((folder/'expert.jsonl').read_text()))
             self.assertEqual(json.loads((dest/'session.json').read_text())['episodes'][0]['outcome'],'unlabeled')
 

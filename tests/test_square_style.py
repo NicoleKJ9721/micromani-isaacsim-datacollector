@@ -23,3 +23,29 @@ class SquareStyleTests(unittest.TestCase):
                 self.assertTrue(20 <= abs(action['dy_um']) <= 100)
                 self.assertTrue(.5 <= action['duration_s'] <= 1.)
             self.assertLessEqual(max(map(abs,s['carry_midpoint_offset_mm'])),1.)
+
+
+    def test_light_stream_is_reproducible_and_separate_from_stock_yaw(self):
+        import random
+        try:
+            from pxr import Usd, UsdLux
+        except ImportError:
+            self.skipTest('requires OpenUSD')
+        from micromani_square_randomization import lights
+        from micromani_tray_reset import sample_offset
+
+        def sample(seed):
+            stage = Usd.Stage.CreateInMemory()
+            key = UsdLux.DistantLight.Define(stage, '/Key')
+            key.CreateIntensityAttr(100.)
+            settings = lights(stage, seed)['/Key']
+            self.assertAlmostEqual(key.GetIntensityAttr().Get(), 100*settings['gain'], places=4)
+            self.assertAlmostEqual(key.GetColorTemperatureAttr().Get(), settings['kelvin'], places=2)
+            return settings
+
+        self.assertEqual(sample(30000), sample(30000))
+        for seed in (30000, 30001, 30002):
+            width = (3.95, 3.98, 3.99)[seed-30000]
+            _, _, yaw = sample_offset(random.Random(seed), 'square', width, 4.2, .3, 1.)
+            # Formerly the same first draw set both yaw and gain: yaw = 4*(gain - 1).
+            self.assertNotAlmostEqual(yaw, 4*(sample(seed)['gain']-1.))

@@ -6,7 +6,7 @@ from micromani_tray_reset import sample_offset
 
 def lights(stage, seed):
     from pxr import UsdLux, UsdGeom
-    rng = random.Random(seed)
+    rng = random.Random(f'square-lighting-{seed}')
     result = {}
     for prim in stage.Traverse():
         if not prim.HasAPI(UsdLux.LightAPI):

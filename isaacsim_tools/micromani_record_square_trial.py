@@ -326,13 +326,13 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                         speed = np.linalg.norm(np.asarray(truth['peg_pose_m'])[:3,3] - last_truth) * 30
                         max_speed = max(max_speed, float(speed))
                     last_truth = np.asarray(truth['peg_pose_m'])[:3,3]
-                    recording.append(world, cameras, get_control_state(robot, get_dof_names(robot)),
+                    frame_index = recording.capture(world, cameras, get_control_state(robot, get_dof_names(robot)),
                                      q, fingers, truth)
                     if phase in HELD_PHASES:
                         grasp = truth['grasp']
                         problem = None
                         if not grasp['passed']:
-                            problem = (f"square hold lost during {phase} at frame {recording.session.frame_count - 1}: "
+                            problem = (f"square hold lost during {phase} at frame {frame_index}: "
                                        f"bilateral={grasp['bilateral']}, exposed_mm={grasp['exposed_mm']}, "
                                        f"free_pin_lengths_mm={grasp['free_pin_lengths_mm']}, axis_error_deg={grasp['axis_error_deg']}")
                         else:
@@ -403,6 +403,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         def save_trial(result):
             result['peg_tray_mesh'] = dict(physics_steps_checked=mesh_steps,intersection_steps=tray_hits)
             result['all_tray_part_speed'] = stock_speed.report()
+            recording.flush_frame()
             recording.truth.flush()
             result['observed_behaviour'] = recorded_events(recording.directory,result)
             recording.finish_trial(result,formal=formal)
@@ -475,6 +476,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             mark('sensor_check')
             probe = target(.2126,nominal_open)
             move(probe, sensor_frames*ticks_per_frame,smooth=True)
+            recording.flush_frame()
             result = {'trial_kind':'sensor_check','all_tray_part_speed':stock_speed.report(),'simulated_task_successes':0,'frames':recording.session.frame_count,
                       'seed':seed,'level':level,'slot':slot}
             check_grasp_batch()
@@ -792,6 +794,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         result['holder_finger_intersections'] = holder_hits
         result['seating_mesh'] = dict(occupied_steps=cad_steps,minimum_cad_wall_mm=min_cad_wall,
                                       minimum_floor_plane_gap_mm=min_floor,support_z_m=seat_floor)
+        recording.flush_frame()
         recording.truth.flush()
         trajectory = audit(recording.directory, microscope)
         result['trajectory_audit'] = trajectory

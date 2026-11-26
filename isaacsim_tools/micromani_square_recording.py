@@ -49,6 +49,8 @@ class SquareRecording:
         self.session.start(extra=metadata)
         self.directory = self.session.root / self.session.active['directory']
         self.truth = (self.directory/'expert.jsonl').open('x')
+        self._encoders = ThreadPoolExecutor(max_workers=3)
+        self._pending_frame = None
         self.delay = DelayLine(self.errors.latency_frames * (physics_hz//30))
         self.step_index = 0
         self.applied = None
@@ -69,28 +71,42 @@ class SquareRecording:
         return self._drive_target
 
     def append(self, world, cameras, measured, next_action, readings, privileged):
+        self.capture(world, cameras, measured, next_action, readings, privileged)
+        self.flush_frame()
+
+    def capture(self, world, cameras, measured, next_action, readings, privileged):
+        """Copy one exposure and its sensor readings before the next physics step."""
+        self.flush_frame()
+        stamp = float(world.current_time)
         samples = synchronize_cameras(world, cameras, shapes=self.contract.camera_shapes)
-        times = dict(state=float(world.current_time),force=float(world.current_time))
-        with ThreadPoolExecutor(max_workers=3) as encoders:
-            pending = {}
-            for name, (rgb, stamp) in samples.items():
-                if not rgb.any():
-                    raise ValueError(f'black frame from {name} at simulation time {stamp:.6f} s')
-                times[name] = stamp
-                pending[name] = encoders.submit(encode_camera_png, rgb)
-            images = {name: encoded.result() for name, encoded in pending.items()}
+        times = dict(state=stamp, force=stamp)
+        for name, (rgb, source_time) in samples.items():
+            if not rgb.any():
+                raise ValueError(f'black frame from {name} at simulation time {source_time:.6f} s')
+            times[name] = source_time
         if self.scene_poses is not None:
             privileged = dict(privileged, scene_poses=self.scene_poses.read())
+        index = self.session.frame_count
+        expert = json.dumps(dict(frame_index=index, sim_time_s=stamp, **privileged), allow_nan=False)
         state = list(self.applied)
         for jaw in (6, 13):
             state[jaw] = measured[jaw]
-        states = self.errors.quantize_gripper(state)
-        self.session.append(sim_time=float(world.current_time), state=states, action=list(next_action),
-                            force=self.wrist.values, measured_state=measured, images=images,
-                            source_times=times, action_time=float(world.current_time),
-                            action_source='square_peg_expert', finger_contact_n=readings)
-        self.truth.write(json.dumps(dict(frame_index=self.session.frame_count-1,
-                                         sim_time_s=float(world.current_time), **privileged),allow_nan=False)+'\n')
+        row = dict(sim_time=stamp, state=self.errors.quantize_gripper(state), action=list(next_action),
+                   force=list(self.wrist.values), measured_state=list(measured), source_times=times,
+                   action_time=stamp, action_source='square_peg_expert', finger_contact_n=list(readings))
+        images = {name: self._encoders.submit(encode_camera_png, rgb.copy())
+                  for name, (rgb, _) in samples.items()}
+        self._pending_frame = row, expert, images
+        return index
+
+    def flush_frame(self):
+        """Commit the previous exposure in order after all five encoders succeed."""
+        if self._pending_frame is None:
+            return
+        row, expert, images = self._pending_frame
+        self._pending_frame = None
+        self.session.append(**row, images={name: job.result() for name, job in images.items()})
+        self.truth.write(expert + '\n')
 
     def finish_trial(self, quality, *, formal):
         passed = quality['passed']
@@ -99,11 +115,15 @@ class SquareRecording:
         self.finish(passed if formal or not passed else None, quality)
 
     def finish(self, passed, quality):
+        self.flush_frame()
+        self._encoders.shutdown(wait=True)
         self.truth.close()
         self.session.active['quality'] = quality
         self.session.save('unlabeled' if passed is None else 'success' if passed else 'failure')
         self.session.finish()
 
     def interrupt(self, exception):
+        self._pending_frame = None
+        self._encoders.shutdown(wait=True, cancel_futures=True)
         self.truth.close()
         self.session.interrupt(exception)

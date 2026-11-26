@@ -63,6 +63,46 @@ class SquareRecordingTests(unittest.TestCase):
                 finally:
                     job.interrupt('end of test')
 
+    def test_deferred_frame_owns_sensor_buffers_and_flushes_before_finish(self):
+        import threading
+        from PIL import Image
+        from micromani_square_recording import encode_camera_png
+
+        with tempfile.TemporaryDirectory() as tmp:
+            contract = SimContract(config(), microscope=microscope(), wrist_lowpass=True)
+            job = SquareRecording(Path(tmp)/'raw', Path(__file__), contract, 'square', errors(), 30000, {})
+            q = list(DEFAULT_HOME_ACTION)
+            job.applied = q.copy()
+            job.wrist.update([1.] * 12, 1/480)
+            pixels = {k: (np.full(shape, 37, np.uint8), 1.) for k, shape in contract.camera_shapes.items()}
+            run = threading.Event()
+            def delayed(source):
+                if not run.wait(3):
+                    raise TimeoutError('physics thread blocked by PNG encoder')
+                return encode_camera_png(source)
+            try:
+                with patch('micromani_square_recording.synchronize_cameras', return_value=pixels), \
+                        patch('micromani_square_recording.encode_camera_png', delayed):
+                    index = job.capture(SimpleNamespace(current_time=1.), {}, q, q, [0.] * 4, {'phase':'carry'})
+                    self.assertEqual(index, 0)
+                    self.assertFalse((job.directory/'frames.jsonl').exists())
+                    for rgb, _ in pixels.values():
+                        rgb[:] = 192
+                    job.wrist.values[:] = [9.] * 12
+                    q[0] += .001
+                    run.set()
+                    job.finish(None, {})
+                row = json.loads((job.directory/'frames.jsonl').read_text())
+                self.assertEqual(row['action'], list(DEFAULT_HOME_ACTION))
+                self.assertEqual(row['observation_force_torque'], [1.] * 12)
+                for rel in row['images'].values():
+                    with Image.open(job.directory/rel) as img:
+                        self.assertEqual(img.getpixel((0, 0)), (37, 37, 37))
+            finally:
+                run.set()
+                if job.session.active:
+                    job.interrupt('test cleanup')
+
     def test_pre_record_physics_includes_a_transient_between_camera_frames(self):
         from micromani_record_square_trial import advance_square_physics
         from unittest.mock import Mock

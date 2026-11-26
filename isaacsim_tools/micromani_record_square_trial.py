@@ -81,7 +81,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         from micromani_square_finger_mesh import SquareFingerMeshes, SquareTrayMesh, square_contact_pairs
         from micromani_square_bore_mesh import PLATE, SquareBoreMesh, support_height, configure_square_seat_contacts
         from micromani_grip_sensing import create_finger_sensors, read_grip_sensors
-        from micromani_square_quality import TrayPartSpeeds, tray_body_view, held_square, free_pin_lengths_mm, fingers_clear_square_stroke, square_contact_patch, pick_band_evidence, square_bore_clearance, axial_sweep_clearance, square_entry_target, configure_square_finger_contacts, ready_to_unload, early_single_contact
+        from micromani_square_quality import allow_idle_stock_sleep, TrayPartSpeeds, tray_body_view, held_square, free_pin_lengths_mm, fingers_clear_square_stroke, square_contact_patch, pick_band_evidence, square_bore_clearance, axial_sweep_clearance, square_entry_target, configure_square_finger_contacts, ready_to_unload, early_single_contact
         from micromani_record_session import synchronize_cameras
 
         for setting in ('/exts/isaacsim.core.throttling/enable_async', '/app/asyncRendering',
@@ -128,7 +128,10 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         sensors = create_finger_sensors(dt=1 / physics_hz)
         world.reset()
         stock_bodies = tray_body_view(stage, world.physics_sim_view)
-        stock_speed = TrayPartSpeeds(stock_bodies.prim_paths)
+        stock_paths = list(stock_bodies.prim_paths)
+        stock_speed = TrayPartSpeeds(stock_paths)
+        block_path = '/World/TableParts/block_1'
+        sleep_settings = allow_idle_stock_sleep(stage, stock_paths, peg_path, block_path)
         if split_fingers:
             hits = live_shape_hits(stage, contact_paths)
             (out/'live_shape_rays.json').write_text(json.dumps(hits,indent=2))
@@ -142,7 +145,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             view.initialize()
             return view
         peg = body(peg_path)
-        block = body('/World/TableParts/block_1')
+        block = body(block_path)
         original, _ = peg.get_world_poses()
         peg_reset = reset_square(peg, original[0], width, 4.2, rng)
         peg_reset['support'] = seat_square_stock(stage, ctx.get_stage_id(), peg_path, peg)
@@ -458,6 +461,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         initial = measure('settled')
         randomization = dict(physics_hz=physics_hz,seed=seed,level=level,slot=slot,peg=peg_path,peg_reset=peg_reset,
                              block_reset=block_reset,lights=lighting,requested_pick_height_above_tray_mm=pick_height_mm,
+                             idle_stock_sleep=dict(applied_before_initial_settle=True, **sleep_settings),
                              seat_contact_model={'floor_rest_um':3.,'holder_rest_um':2.,'holder_contact_um':4.},
                              finger_contact_model={'paths':contact_paths,'rest_um':rest_um,'contact_um':contact_um,'grip_replay':str(grip_replay) if fit else None},initial_pickup=solution,operator_style=style if not sensor_frames else None,schedule=plan,
                              data_origin='scripted_square_peg_simulation',loaded_turn=loaded_turn._asdict())
@@ -572,11 +576,6 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                       measured_lift_mm=rise, phases=rows, pick_attempts=attempts, passed=picked)
         (out / 'pickup.json').write_text(json.dumps(result, indent=2, allow_nan=False))
         if result['passed']:
-            from micromani_square_quality import allow_idle_stock_sleep
-            stock_paths = list(stock_bodies.prim_paths)
-            sleep_settings = allow_idle_stock_sleep(stage, stock_paths, peg_path, block.prim_paths[0])
-            randomization['idle_stock_sleep'] = dict(after_pickup_frames=recording.session.frame_count,
-                                                     **sleep_settings)
             initial_block = pose(block)[:3, 3].copy()
             def align_part(xyz, speed_mm_s, check_bore=False):
                 # Re-measure the held peg at each transfer. Command only the robot's joint drives.

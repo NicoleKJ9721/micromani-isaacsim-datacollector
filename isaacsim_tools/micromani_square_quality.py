@@ -14,7 +14,7 @@ def tray_body_view(stage, simulation_view):
 
 
 def allow_idle_stock_sleep(stage, stock_paths, peg_path, block_path):
-    """Let unhandled stock sleep and wake through normal PhysX contacts after pickup."""
+    """Let unhandled stock sleep and wake through normal PhysX contacts."""
     threshold = 5e-5
     changed = []
     for path in stock_paths:

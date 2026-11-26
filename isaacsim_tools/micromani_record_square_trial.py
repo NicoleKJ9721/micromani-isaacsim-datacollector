@@ -305,7 +305,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                         if shift_mm >= .1 or turn_deg >= 1.:
                             check_grasp_batch()
                             raise SquareTrialFailure(f'square grip changed during {phase}: {shift_mm:.6f} mm, {turn_deg:.6f} deg')
-                drive_targets(robot, indices, recording.drive(q) if recording else q)
+                drive_targets(robot, indices, recording.drive(q, u) if recording else q)
                 world.step(render=False)
                 if recording:
                     body_states = [view.get_world_poses() for view in (peg,finger,second_finger,block)]

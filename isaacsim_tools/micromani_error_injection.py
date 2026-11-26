@@ -33,6 +33,8 @@ class ErrorInjector:
         self.bias = [0.] * 14
         self.backlash = [0.] * 14
         self.rotary = [0.] * 14
+        self._rotary_at_start = self.rotary.copy()
+        self._rotary_applied = self.rotary.copy()
         if self.enabled:
             for i in LINEAR:
                 lo, hi = cfg['linear_bias_um']
@@ -57,6 +59,7 @@ class ErrorInjector:
 
     def on_target(self, target):
         """新目标下发时，目标变化的转轴重新抽一次重复定位误差。"""
+        self._rotary_at_start = self._rotary_applied.copy()
         if self.enabled and self._target is not None:
             r = math.radians(float(self.cfg.get('rotary_repeatability_mdeg', 0.)) / 1000)
             for i in ROTARY:
@@ -64,7 +67,7 @@ class ErrorInjector:
                     self.rotary[i] = self.rng.uniform(-r, r)
         self._target = list(target)
 
-    def physical(self, reference):
+    def physical(self, reference, target_fraction=1.):
         """把指令参考值变成驱动实际执行的目标；夹爪不加误差。"""
         if not self.enabled:
             return list(reference)
@@ -78,7 +81,10 @@ class ErrorInjector:
             self._backlash_out[i] = y
             out[i] = y
         for i in ROTARY:
-            out[i] = reference[i] + self.rotary[i]
+            start = self._rotary_at_start[i]
+            offset = start + (self.rotary[i] - start) * target_fraction
+            self._rotary_applied[i] = offset
+            out[i] = reference[i] + offset
         for i, name in enumerate(CONTROL_ORDER):
             lo, hi = JOINT_LIMITS[name]
             out[i] = min(hi, max(lo, out[i]))

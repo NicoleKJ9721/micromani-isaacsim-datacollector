@@ -21,22 +21,28 @@ class SquareRecording:
         self.errors = ErrorInjector(errors, seed)
         params = self.errors.sampled()
         params['grasp_pose_offset_applied'] = True
+        params['rotary_repeatability_profile'] = 'stroke_fraction_before_command_delay'
         self.session.start(extra={'errorInjection':params, 'randomization': randomization})
         self.directory = self.session.root / self.session.active['directory']
         self.truth = (self.directory/'expert.jsonl').open('x')
         self.delay = DelayLine(self.errors.latency_frames * (physics_hz//30))
         self.step_index = 0
         self.applied = None
+        self._drive_target = None
         self.wrist = WristLowpass(contract.metadata()['forceModel']['lowpass']['cutoffHz'])
 
-    def drive(self, command):
+    def drive(self, command, stroke_fraction=1.):
         if self.applied is None:
             self.applied = list(command)
-        self.delay.push(self.step_index, list(command))
+        if self._drive_target is None:
+            self._drive_target = self.errors.physical(self.applied, 0.)
+        # Queue the nominal and physical values together so a later target cannot alter an older command.
+        physical = self.errors.physical(command, stroke_fraction)
+        self.delay.push(self.step_index, (list(command), physical))
         for due in self.delay.due(self.step_index):
-            self.applied = due
+            self.applied, self._drive_target = due
         self.step_index += 1
-        return self.errors.physical(self.applied)
+        return self._drive_target
 
     def append(self, world, cameras, measured, next_action, readings, privileged):
         samples = synchronize_cameras(world, cameras, shapes=self.contract.camera_shapes)

@@ -63,3 +63,45 @@ class SquareClockTests(unittest.TestCase):
                 self.assertEqual(job.applied,later)
             finally:
                 job.interrupt('clock test')
+
+    def test_new_rotary_error_cannot_reach_the_drive_before_its_command(self):
+        with tempfile.TemporaryDirectory() as temp:
+            job=SquareRecording(Path(temp)/'raw',Path(__file__),
+                                SimContract(config(),microscope=microscope(),wrist_lowpass=True),
+                                'square',errors(),30001,{},physics_hz=1920)
+            home=list(DEFAULT_HOME_ACTION)
+            target=home.copy()
+            target[3]+=.02
+            try:
+                job.errors.on_target(home)
+                for _ in range(129):
+                    job.drive(home)
+                job.errors.on_target(target)
+                for _ in range(128):
+                    self.assertEqual(job.drive(target)[3],home[3])
+                self.assertAlmostEqual(job.drive(target)[3],target[3]+job.errors.rotary[3])
+            finally:
+                job.interrupt('rotary timing test')
+
+    def test_rotary_error_follows_the_stroke_and_is_continuous_at_retarget(self):
+        with tempfile.TemporaryDirectory() as temp:
+            cfg={**errors(),'action_latency_frames':0}
+            job=SquareRecording(Path(temp)/'raw',Path(__file__),
+                                SimContract(config(),microscope=microscope(),wrist_lowpass=True),
+                                'square',cfg,30001,{})
+            home=np.array(DEFAULT_HOME_ACTION);target=home.copy();target[3]+=.02
+            mid=(home+target)/2
+            try:
+                job.errors.on_target(home)
+                job.drive(home)
+                job.errors.on_target(target)
+                first=job.errors.rotary[3]
+                self.assertNotEqual(first,0.)
+                self.assertAlmostEqual(job.drive(home,0.)[3],home[3])
+                driven_mid=job.drive(mid,.5)[3]
+                self.assertAlmostEqual(driven_mid,mid[3]+first/2)
+                job.errors.on_target(home)
+                self.assertAlmostEqual(job.drive(mid,0.)[3],driven_mid)
+                self.assertAlmostEqual(job.drive(home,1.)[3],home[3]+job.errors.rotary[3])
+            finally:
+                job.interrupt('rotary profile test')

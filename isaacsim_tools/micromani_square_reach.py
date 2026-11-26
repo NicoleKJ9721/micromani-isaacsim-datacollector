@@ -4,6 +4,14 @@ from micromani_lerobot_schema import CONTROL_ORDER, DEFAULT_HOME_ACTION, JOINT_L
 from micromani_robot_calibration import frames, tcp
 
 
+def square_pick_heights(tray_top_m, edge_height_mm):
+    """World Z for the start of slow descent, closed grip, and 3 mm lift."""
+    if not 2.0 <= edge_height_mm <= 2.8:
+        raise ValueError('square pickup lower-edge target must be 2.0 to 2.8 mm above the tray')
+    pick = tray_top_m + edge_height_mm * .001
+    return pick + .0003, pick, pick + .003
+
+
 def pickup(base, site, yaw_deg, side, allow_offset):
     index = 0 if side == 'left' else 7
     lo, hi = np.asarray([JOINT_LIMITS[k] for k in CONTROL_ORDER[index:index + 3]]).T

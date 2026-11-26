@@ -67,3 +67,11 @@ class SquarePickBandEvidenceTests(unittest.TestCase):
         self.assertFalse(evidence['inside_pick_band'])
         left[2,3]+=.0002
         self.assertTrue(pick_band_evidence([left,right],edges,.198)['inside_pick_band'])
+
+    def test_square_pick_height_keeps_slow_descent_and_lift_relative_to_tray(self):
+        from micromani_square_reach import square_pick_heights
+        np.testing.assert_allclose(square_pick_heights(.198,2.5),[.2008,.2005,.2035])
+        np.testing.assert_allclose(square_pick_heights(.198,2.15),[.20045,.20015,.20315])
+        for edge in (1.99,2.81,float('nan')):
+            with self.assertRaises(ValueError):
+                square_pick_heights(.198,edge)

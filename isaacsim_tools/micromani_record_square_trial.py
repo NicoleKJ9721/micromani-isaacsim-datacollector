@@ -22,7 +22,7 @@ class InsertionInterrupted(Exception):
         self.reading = dict(reason=reason,height_mm=height_mm,force_N=force_n)
 
 
-def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, physics_hz=None, grip_replay=None, split_fingers=False):
+def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, physics_hz=None, grip_replay=None, split_fingers=False, pick_height_mm=2.5):
     fit = json.loads(grip_replay.read_text()) if grip_replay else None
     if fit is not None:
         if fit.get('kind') != 'square_contact_replay' or not fit.get('passed') or fit.get('mesh_hits'):
@@ -97,7 +97,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         from micromani_sim_contract import SimContract
         from micromani_microscope import load_config as microscope_config, apply_to_stage
         from micromani_error_injection import load_config as error_config
-        from micromani_square_reach import plan_square_pickup, square_alignment_target, reachable_pick_offset, pick_half_opening_m
+        from micromani_square_reach import plan_square_pickup, square_alignment_target, reachable_pick_offset, pick_half_opening_m, square_pick_heights
         microscope = microscope_config()
         microscope['target_world_m'] = [.008, -.100, .200]
         apply_to_stage(stage, microscope)
@@ -189,7 +189,8 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             return result
         q = np.array(DEFAULT_HOME_ACTION)
         site = pose(peg)[:3,3].copy()
-        site[2] = .2005
+        descent_z, pick_z, lift_z = square_pick_heights(tray_top_m, pick_height_mm)
+        site[2] = pick_z
         solution = plan_square_pickup(base, site, peg_reset['yaw_deg'])
         if solution is None: raise ValueError(f'square pickup outside joint travel: {peg_path}')
         q = np.array(solution['action'])
@@ -399,7 +400,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         move(q, physics_hz//2)
         initial = measure('settled')
         randomization = dict(physics_hz=physics_hz,seed=seed,level=level,slot=slot,peg=peg_path,peg_reset=peg_reset,
-                             block_reset=block_reset,lights=lighting,
+                             block_reset=block_reset,lights=lighting,requested_pick_height_above_tray_mm=pick_height_mm,
                              seat_contact_model={'floor_rest_um':3.,'holder_rest_um':2.,'holder_contact_um':4.},
                              finger_contact_model={'paths':contact_paths,'rest_um':rest_um,'contact_um':contact_um,'grip_replay':str(grip_replay) if fit else None},initial_pickup=solution,operator_style=style if not sensor_frames else None,schedule=plan,
                              data_origin='scripted_square_peg_simulation')
@@ -443,22 +444,22 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                 open_target[6] = opening
                 open_steps = math.ceil(1.875*abs(opening-q[6])*1000/.8*physics_hz)
                 move(open_target,open_steps,smooth=True)
-            move(target(.2008,opening),math.ceil(1.875 * abs(position(q)[2]-.2008)*1e3 / rng.uniform(.75,1.) * physics_hz),smooth=True)
+            move(target(descent_z,opening),math.ceil(1.875 * abs(position(q)[2]-descent_z)*1e3 / rng.uniform(.75,1.) * physics_hz),smooth=True)
             apply_style()
             mark('pick_descent')
-            move(target(.2005,opening),math.ceil(1.875 * .3 / .25 * physics_hz),smooth=True)
+            move(target(pick_z,opening),math.ceil(1.875 * .3 / .25 * physics_hz),smooth=True)
             mark('close')
             early_contact=None
             if fit or planned_offset_mm:
                 # Enter slow closing before a displaced pin can reach either finger.
                 preclose=width*.0005+(abs(planned_offset_mm)+.090)*.001
-                early_contact=move(target(.2005,preclose),math.ceil(1.875*(opening-preclose)*1000/.8*physics_hz),
+                early_contact=move(target(pick_z,preclose),math.ceil(1.875*(opening-preclose)*1000/.8*physics_hz),
                                    smooth=True,watch_pick=True)
                 close_speed=fit['terminal_jaw_speed_cap_mm_s'] if fit else .12
             else:
                 close_speed=.8
             if early_contact is None:
-                early_contact=move(target(.2005,jaw),math.ceil(1.875*(q[6]-jaw)*1000/close_speed*physics_hz),
+                early_contact=move(target(pick_z,jaw),math.ceil(1.875*(q[6]-jaw)*1000/close_speed*physics_hz),
                                    smooth=True,watch_pick=True)
             if early_contact is None:
                 move(q,round(.3*physics_hz))
@@ -470,7 +471,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             rise = 0.
             if early_contact is None and rows[closed_key]['passed']:
                 mark('lift')
-                move(target(.2035,jaw),math.ceil(1.875 * 3./.9*physics_hz),smooth=True)
+                move(target(lift_z,jaw),math.ceil(1.875 * 3./.9*physics_hz),smooth=True)
                 move(q,round(.2*physics_hz))
                 lifted = measure(lift_key)
                 rise = 1000 * (lifted - initial)
@@ -736,5 +737,6 @@ if __name__ == '__main__':
     parser.add_argument('--physics-hz', type=int, choices=(960,1920))
     parser.add_argument('--grip-replay',type=Path,help='use jaw drive, solver clock and contact settings from a passed square pickup')
     parser.add_argument('--split-fingers',action='store_true',help='use separate SDFs for each model-left tip and shank')
+    parser.add_argument('--pick-height-mm',type=float,default=2.5,help='closed square pickup height above tray, 2.0 to 2.8 mm')
     args=parser.parse_args()
-    sys.exit(0 if main(args.out,args.drive_limit_n,args.level,args.slot,args.seed,args.sensor_frames,args.schedule,args.physics_hz,args.grip_replay,args.split_fingers) else 1)
+    sys.exit(0 if main(args.out,args.drive_limit_n,args.level,args.slot,args.seed,args.sensor_frames,args.schedule,args.physics_hz,args.grip_replay,args.split_fingers,args.pick_height_mm) else 1)

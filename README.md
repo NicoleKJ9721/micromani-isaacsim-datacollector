@@ -6,6 +6,22 @@
 
 This repository contains the MicroMani bimanual micromanipulator URDF assets, Isaac Sim setup scripts, a lightweight Isaac Sim extension, and a LeRobot-compatible virtual operation data collection pipeline.
 
+## 采集进度（2026-11-26）
+
+方轴插入方孔（T3）已验收 **3 / 200 条**正式示范。每条从物料台取料开始，经过夹紧、提起、对准和插入，直到松爪、回撤并归位。采集按计划随机选用槽位、零件档位、误差参数和光照。五类任务的总体目标是每类 200 条，目前批量采集已暂停。
+
+| 槽位 | 正式样本编号 | 同步采样帧数（30 FPS） |
+| --- | --- | ---: |
+| F1-1 | `30000` | 3,060 |
+| F2-3 | `30001` | 3,401 |
+| F3-1 | `30002` | 2,697 |
+
+每帧包含全局、左腕、右腕、显微全图和显微局部五路图像，以及 14 轴状态与动作、双腕六维力/力矩和夹持力。三条示范均通过物理检查、LeRobot 数据读回和五路视频逐帧核对。训练数据及验收报告保存在采集主机的 `outputs/collection/T3_formal_exports/batch_01/`。仓库提供场景、代码和采集配置。[采集流程](docs/SIM_RECORDING_WORKFLOW.md)
+
+**单条耗时。** 在 RTX 4070 Laptop GPU 上，以 480 Hz 物理步频复测 F1-1，完整采集用时 **12 分 06 秒**，从启动到训练数据验收完成共 **16 分 08 秒**。这次计时复用了编号 `30000` 的任务条件，正式样本数仍为 3 条。480 Hz 并行写帧与编码的完整试验启动脚本目前保存在采集主机。
+
+**并行采集。** 四工位短测已在同一仿真时刻读出 20 路图像。切换一个工位的照明仍会改变相邻工位的画面，下一步是验证光照隔离，再用四条独立的完整装配测量批量耗时。
+
 ## 打开最新场景
 
 当前默认场景是 [WLT-000 物料台与 33 个零件](outputs/wlt_tray_20261123/layout.usda)。上方视频展示的是上一版物料台的双臂插装过程。
@@ -48,12 +64,11 @@ See [Local simulation recording workflow](docs/SIM_RECORDING_WORKFLOW.md).
 Run `LEROBOT_PYTHON=/path/to/python bash scripts/run_sim_checks.sh` for offline tests.
 The historical cloud smoke workflow below remains available separately.
 
-## Latest local platform update
+## Local platform notes (2026-11-10)
 
 See [2026-11-10 status and limitations](docs/LOCAL_PROGRESS_20261110.md),
 [public control/sensor API](docs/SIM_API.md), and
 [three-camera monitor](docs/CAMERA_MONITOR.md).
-The assembly workflow is experimental; complete repeatable assembly is not yet verified.
 
 ## Quick Start
 
@@ -79,7 +94,7 @@ Run local delivery checks:
 scripts/run_local_checks.sh
 ```
 
-## Current Verified Build And Data Retest
+## Build and data smoke test (2026-07-03)
 
 - Build report: `outputs/micromani_build_validation_20260703.json`, `build_success=true`
 - Data session: `micromani_build_verify_20260703_01`

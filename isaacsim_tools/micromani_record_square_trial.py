@@ -22,7 +22,7 @@ class InsertionInterrupted(Exception):
         self.reading = dict(reason=reason,height_mm=height_mm,force_N=force_n)
 
 
-def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, physics_hz=None, grip_replay=None, split_fingers=False, pick_height_mm=2.5, formal=False):
+def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, physics_hz=None, grip_replay=None, split_fingers=False, pick_height_mm=2.5, formal=False, drive_error_seed=None):
     if formal and (schedule is None or sensor_frames):
         raise ValueError('formal square recording requires a scheduled full trial')
     fit = json.loads(grip_replay.read_text()) if grip_replay else None
@@ -38,7 +38,9 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
     rest_um = fit['rest_um'] if fit else 1.5
     contact_um = rest_um+2. if fit else 3.
     ticks_per_frame = physics_hz//30
-    from micromani_square_randomization import square_plan_entry
+    from micromani_square_randomization import square_drive_error_seed, square_plan_entry
+    if drive_error_seed is None:
+        drive_error_seed = square_drive_error_seed(seed)
     plan = square_plan_entry(json.loads(schedule.read_text())['rows'],seed,level,slot) if schedule else {}
     recording = None
     rng = random.Random(seed)
@@ -436,7 +438,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                              finger_contact_model={'paths':contact_paths,'rest_um':rest_um,'contact_um':contact_um,'grip_replay':str(grip_replay) if fit else None},initial_pickup=solution,operator_style=style if not sensor_frames else None,schedule=plan,
                              data_origin='scripted_square_peg_simulation')
         recording = SquareRecording(out/'raw',STAGE_PATH,contract,'I03 方轴插入方孔 / square peg insertion',
-                                    error_config(),seed,randomization,physics_hz=physics_hz)
+                                    error_config(),drive_error_seed,randomization,physics_hz=physics_hz)
         recording.applied = q.tolist()
         _, rounded = read_force_torque(robot,indices,'HKVL-36A')
         recording.wrist.update(rounded,1/physics_hz)
@@ -790,6 +792,7 @@ if __name__ == '__main__':
     parser.add_argument('--slot', choices=[1,2,3],type=int,required=True)
     parser.add_argument('--seed',type=int,required=True)
     parser.add_argument('--sensor-frames', type=int, default=0, help='commission five camera streams without running an insertion')
+    parser.add_argument('--drive-error-seed', type=int, help='reproduce the drive errors of a recorded episode')
     parser.add_argument('--schedule', type=Path, help='T3 schedule with the exact seed and pocket')
     parser.add_argument('--physics-hz', type=int, choices=(960,1920))
     parser.add_argument('--grip-replay',type=Path,help='use jaw drive, solver clock and contact settings from a passed square pickup')
@@ -797,4 +800,4 @@ if __name__ == '__main__':
     parser.add_argument('--pick-height-mm',type=float,default=2.5,help='closed square pickup height above tray, 2.0 to 2.8 mm')
     parser.add_argument('--formal',action='store_true',help='label scheduled trials with their verified outcome and count passing demonstrations')
     args=parser.parse_args()
-    sys.exit(0 if main(args.out,args.drive_limit_n,args.level,args.slot,args.seed,args.sensor_frames,args.schedule,args.physics_hz,args.grip_replay,args.split_fingers,args.pick_height_mm,formal=args.formal) else 1)
+    sys.exit(0 if main(args.out,args.drive_limit_n,args.level,args.slot,args.seed,args.sensor_frames,args.schedule,args.physics_hz,args.grip_replay,args.split_fingers,args.pick_height_mm,formal=args.formal,drive_error_seed=args.drive_error_seed) else 1)

@@ -49,3 +49,29 @@ class SquareStyleTests(unittest.TestCase):
             _, _, yaw = sample_offset(random.Random(seed), 'square', width, 4.2, .3, 1.)
             # Formerly the same first draw set both yaw and gain: yaw = 4*(gain - 1).
             self.assertNotAlmostEqual(yaw, 4*(sample(seed)['gain']-1.))
+
+    def test_drive_errors_are_independent_of_the_initial_stock_yaw(self):
+        import json
+        import random
+        from micromani_error_injection import ErrorInjector, load_config
+        from micromani_square_randomization import square_drive_error_seed
+        from micromani_tray_reset import sample_offset
+
+        schedule = Path(__file__).resolve().parents[1]/'config/square_collection_schedule.json'
+        seeds = set()
+        bias_signs = [set(), set()]
+        cfg = load_config()
+        for row in json.loads(schedule.read_text())['rows']:
+            if row['task'] != 'T3':
+                continue
+            seed = row['seed']
+            width = (3.95, 3.98, 3.99)[row['tier']-1]
+            yaw = sample_offset(random.Random(seed), 'square', width, 4.2, .3, 1.)[2]
+            error_seed = square_drive_error_seed(seed)
+            self.assertEqual(error_seed, square_drive_error_seed(seed))
+            seeds.add(error_seed)
+            if yaw < 0:
+                error = ErrorInjector(cfg, error_seed)
+                bias_signs[int(yaw >= -.5)].add(error.bias[0] > 0)
+        self.assertEqual(len(seeds), 200)
+        self.assertEqual(bias_signs, [{False, True}, {False, True}])

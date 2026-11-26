@@ -66,7 +66,8 @@ try:
     set_pose(peg,pose['peg_pose_m']);set_pose(block,pose['block_pose_m'])
     robot=Articulation(ARTICULATION_ROOT);robot.initialize();indices={n:i for i,n in enumerate(get_dof_names(robot))}
     apply_control_action(robot,indices,start['measured_state'])
-    errors=ErrorInjector(load_config(),e['randomization']['seed'])
+    error_seed=e.get('errorInjection',{}).get('seed',e['randomization']['seed'])
+    errors=ErrorInjector(load_config(),error_seed)
     for r in rows[:idx+1]:
         errors.on_target(r['action']);errors.physical(r['action'])
     q=np.array(start['action']); q[6]=start['measured_state'][6]

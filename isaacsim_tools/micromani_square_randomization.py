@@ -4,6 +4,10 @@ import numpy as np
 from micromani_tray_reset import sample_offset
 
 
+def square_drive_error_seed(seed):
+    return random.Random(f'square-drive-errors-{seed}').getrandbits(32)
+
+
 def lights(stage, seed):
     from pxr import UsdLux, UsdGeom
     rng = random.Random(f'square-lighting-{seed}')

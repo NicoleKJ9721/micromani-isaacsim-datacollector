@@ -76,6 +76,17 @@ class TestSquareBatchReport(unittest.TestCase):
             with self.assertRaisesRegex(ValueError,'invalid physics'):
                 read_attempt(root)
             engine=root.parent/'engine.physics.json'
+            engine.write_text(json.dumps(dict(physics_log_clean=True,child_exit_code=1)))
+            physical_failure=read_attempt(root)
+            self.assertEqual(physical_failure['reasons'],['touch'])
+            self.assertFalse(physical_failure['accepted'])
+            (root/'error.log').write_text('Traceback: interrupted during export')
+            with self.assertRaisesRegex(ValueError,'invalid physics'):
+                read_attempt(root)
+            (root/'error.log').unlink()
+            engine.write_text(json.dumps(dict(physics_log_clean=True,child_exit_code=-15)))
+            with self.assertRaisesRegex(ValueError,'invalid physics'):
+                read_attempt(root)
             engine.unlink()
             quality.update(passed=True,fail_reasons=[],counted_as_accepted_demonstration=True)
             episode['outcome']='success'

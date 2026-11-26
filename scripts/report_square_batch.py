@@ -31,7 +31,11 @@ def read_attempt(directory):
         raise ValueError(f'missing physics engine result for accepted trial: {root}')
     if accepted or (root.name == 'trial' and engine_file.is_file()):
         engine=json.loads(engine_file.read_text())
-        if not engine['physics_log_clean'] or engine['child_exit_code'] != 0:
+        # The recorder returns 1 for a saved, physically unsuccessful episode.
+        physical_failure=(not quality['passed'] and episode['outcome']=='failure'
+                          and bool(quality['fail_reasons']) and not accepted)
+        allowed_codes=(0,1) if physical_failure else (0,)
+        if not engine['physics_log_clean'] or engine['child_exit_code'] not in allowed_codes or (root/'error.log').exists():
             raise ValueError(f'invalid physics engine run: {root}')
     passed = quality['passed']
     if ((accepted and (not passed or episode['outcome'] != 'success'))

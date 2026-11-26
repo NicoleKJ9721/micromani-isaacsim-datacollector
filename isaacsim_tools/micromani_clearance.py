@@ -26,8 +26,8 @@ def _intersections(source: wp.uint64, other: wp.uint64, transforms: wp.array(dty
             break
 
 
-def stage_triangles(stage, root, local_frame=None):
-    from pxr import Usd, UsdGeom
+def stage_triangles(stage, root, local_frame=None, *, enabled_colliders=False):
+    from pxr import Usd, UsdGeom, UsdPhysics
     subtree = stage.GetPrimAtPath(root)
     if not subtree:
         raise ValueError(f'missing mesh subtree: {root}')
@@ -37,6 +37,9 @@ def stage_triangles(stage, root, local_frame=None):
     triangles = []
     for prim in Usd.PrimRange(subtree):
         if prim.IsA(UsdGeom.Mesh):
+            if enabled_colliders and (not prim.HasAPI(UsdPhysics.CollisionAPI)
+                                      or not UsdPhysics.CollisionAPI(prim).GetCollisionEnabledAttr().Get()):
+                continue
             mesh = UsdGeom.Mesh(prim)
             if not np.all(np.asarray(mesh.GetFaceVertexCountsAttr().Get()) == 3):
                 raise ValueError(f'expected triangle mesh: {prim.GetPath()}')

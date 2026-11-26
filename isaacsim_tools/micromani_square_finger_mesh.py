@@ -66,7 +66,8 @@ class SquareFingerMeshes:
         fingers = []
         for index in (1,2):
             path = f'/micromanipulator/link_finger{index}_{side}'
-            fingers.append([stage_triangles(stage, path+'/'+subtree, path) for subtree in ('visuals','collisions')])
+            fingers.append((stage_triangles(stage, path+'/visuals', path),
+                            stage_triangles(stage, path, path, enabled_colliders=True)))
         return cls(peg, fingers)
 
     def intersections(self, samples):

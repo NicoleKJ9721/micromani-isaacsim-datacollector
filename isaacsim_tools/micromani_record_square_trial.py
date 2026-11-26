@@ -66,7 +66,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         from micromani_square_finger_mesh import SquareFingerMeshes, SquareTrayMesh, square_contact_pairs
         from micromani_square_bore_mesh import PLATE, SquareBoreMesh, support_height, configure_square_seat_contacts
         from micromani_grip_sensing import create_finger_sensors, read_grip_sensors
-        from micromani_square_quality import TrayPartSpeeds, tray_body_view, held_square, square_contact_patch, pick_band_evidence, square_bore_clearance, axial_sweep_clearance, square_entry_target, configure_square_finger_contacts, ready_to_unload, early_single_contact
+        from micromani_square_quality import TrayPartSpeeds, tray_body_view, held_square, free_pin_lengths_mm, square_contact_patch, pick_band_evidence, square_bore_clearance, axial_sweep_clearance, square_entry_target, configure_square_finger_contacts, ready_to_unload, early_single_contact
         from micromani_record_session import synchronize_cameras
 
         for setting in ('/exts/isaacsim.core.throttling/enable_async', '/app/asyncRendering',
@@ -146,6 +146,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         tray_hits = []
         holder_finger_meshes = SquareFingerMeshes.from_stage(stage,'/World/TableParts/block_1')
         bore_mesh = SquareBoreMesh.from_stage(stage,peg_path,'/World/TableParts/block_1')
+        insertion_end_z_mm = float(bore_mesh.vertices[:,2].min())
         seat_floor = support_height(stage)
         cad_steps = 0
         min_cad_wall = None
@@ -252,6 +253,8 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                 forces.append(force)
                 patches.append(patch)
             row = held_square(part, first[:3, 0], contacts)
+            row['free_pin_lengths_mm'] = (free_pin_lengths_mm(part, insertion_end_z_mm, (first, second), tip_hulls)
+                                          if row['bilateral'] else None)
             row.update(pick_band_evidence((first, second), tip_hulls, tray_top_m),
                        finger_force_N=forces, finger_contacts=patches)
             return row

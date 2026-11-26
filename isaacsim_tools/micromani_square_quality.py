@@ -56,6 +56,17 @@ def held_square(peg_pose, finger_axis, contact_points):
             'passed': bool(bilateral and exposure >= 3.2 and tilt < 2.)}
 
 
+def free_pin_lengths_mm(peg_pose, insertion_end_z_mm, finger_poses, hull_vertices):
+    """Axial distance from the square pin's insertion end to each finger's lowest CAD point."""
+    axis=peg_pose[:3,2]
+    lengths=[]
+    for pose,vertices in zip(finger_poses,hull_vertices):
+        origin=(pose[:3,3]-peg_pose[:3,3]) @ axis
+        lowest=(vertices @ (pose[:3,:3].T @ axis)).min()
+        lengths.append(float((origin+lowest)*1000-insertion_end_z_mm))
+    return lengths
+
+
 def square_contact_patch(raw_contacts, peg_path, peg_pose, physics_hz):
     """Preserve the position and raw impulse of each loaded fingertip-to-peg contact."""
     points, patch = [], []

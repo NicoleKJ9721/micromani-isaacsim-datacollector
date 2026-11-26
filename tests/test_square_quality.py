@@ -28,6 +28,19 @@ class SquareQualityTests(unittest.TestCase):
         self.assertAlmostEqual(result['exposed_mm'], 3.1)
         self.assertFalse(result['passed'])
 
+    def test_actual_finger_geometry_can_extend_below_both_loaded_contacts(self):
+        from micromani_square_quality import free_pin_lengths_mm
+        # Pin axis is world X. The local insertion end is 0.2 mm above the CAD origin.
+        pin=np.eye(4);pin[:3,3]=[.04,.08,.12]
+        pin[:3,:3]=[[0,0,1],[1,0,0],[0,1,0]]
+        first=np.eye(4);first[:3,3]=pin[:3,3]+[.004,0.,0.]
+        second=first.copy();second[0,3]+=.0004
+        hull=np.array([[-.001,0.,0.],[.001,0.,0.]])
+        contact=pin[:3,3]+[.0043,0.,0.]
+        self.assertTrue(held_square(pin,[1,0,0],[[contact],[contact]])['passed'])
+        np.testing.assert_allclose(free_pin_lengths_mm(pin,.2,[first,second],[hull,hull]),[2.8,3.2])
+
+
     def test_two_fingers_real_exposure_and_tilt(self):
         contacts = [[[0, .002, .0035]], [[0, -.002, .004]]]
         self.assertTrue(held_square(np.eye(4), [0, 0, -1], contacts)['passed'])

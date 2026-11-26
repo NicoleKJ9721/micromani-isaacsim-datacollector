@@ -12,6 +12,22 @@ def square_pick_heights(tray_top_m, edge_height_mm):
     return pick + .0003, pick, pick + .003
 
 
+def square_transit_height(bounds, body_z, local_up, held, tray_top):
+    """Clear the tray and all other stock by 3 mm during horizontal square transport."""
+    centers = bounds.mean(axis=1)
+    half_sizes = (bounds[:, 1] - bounds[:, 0]) / 2
+    center_z = np.sum(local_up * centers, axis=1)
+    radius_z = np.sum(np.abs(local_up) * half_sizes, axis=1)
+    tops = body_z + center_z + radius_z
+    obstacle = max(tray_top, np.delete(tops, held).max())
+    below_origin = max(0., radius_z[held] - center_z[held])
+    # Bound a 0.1 mm grip shift and a 1 degree rotation about any contact on the pin.
+    diameter = np.linalg.norm(2 * half_sizes[held])
+    allowance = .0001 + 2 * diameter * np.sin(np.deg2rad(.5))
+    return dict(peg_origin_m=float(obstacle + .003 + allowance + below_origin),
+                highest_obstacle_m=float(obstacle), motion_allowance_m=float(allowance))
+
+
 def pickup(base, site, yaw_deg, side, allow_offset):
     index = 0 if side == 'left' else 7
     lo, hi = np.asarray([JOINT_LIMITS[k] for k in CONTROL_ORDER[index:index + 3]]).T

@@ -97,7 +97,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         from micromani_sim_contract import SimContract
         from micromani_microscope import load_config as microscope_config, apply_to_stage
         from micromani_error_injection import load_config as error_config
-        from micromani_square_reach import plan_square_pickup, square_alignment_target, reachable_pick_offset, pick_half_opening_m, square_pick_heights
+        from micromani_square_reach import plan_square_pickup, square_alignment_target, reachable_pick_offset, pick_half_opening_m, square_pick_heights, square_transit_height
         microscope = microscope_config()
         microscope['target_world_m'] = [.008, -.100, .200]
         apply_to_stage(stage, microscope)
@@ -531,9 +531,20 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                 seconds = np.linalg.norm(delta)*1000/speed_mm_s
                 move(dest,0,check_bore=check_bore,cruise_s=seconds)
             lifted_xyz = pose(peg)[:3, 3].copy()
-            safe_z = .210
+            bounds = []
+            stock_paths = list(stock_bodies.prim_paths)
+            for path in stock_paths:
+                vertices = stage_triangles(stage, path+'/Mesh', path)
+                bounds.append([vertices.min(axis=0), vertices.max(axis=0)])
+            body_transforms = stock_bodies.get_transforms()
+            up = Rotation.from_quat(body_transforms[:,3:]).as_matrix()[:,2,:]
+            transfer = square_transit_height(np.asarray(bounds),body_transforms[:,2],up,
+                                             stock_paths.index(peg_path),tray_top_m)
+            safe_z = max(lifted_xyz[2],transfer['peg_origin_m'])
+            transfer['commanded_origin_m'] = float(safe_z)
+            (out/'transfer_height.json').write_text(json.dumps(transfer,indent=2))
             mark('carry')
-            align_part([*lifted_xyz[:2], safe_z], 2.5)
+            align_part([*lifted_xyz[:2], safe_z], 1.)
             midpoint = (lifted_xyz[:2] + initial_block[:2])/2 + np.array(style['carry_midpoint_offset_mm'])*.001
             operator_event = {'kind':'free_transfer_waypoint','offset_mm':style['carry_midpoint_offset_mm']}
             align_part([*midpoint, safe_z], rng.uniform(2.,4.))

@@ -42,3 +42,21 @@ class SquareAlignmentTests(unittest.TestCase):
         peg[0,3]=0
         peg[:3,:3]=rxyz(1.85,0,0)
         self.assertLess(axial_sweep_clearance(peg,block,3.95),0)
+
+class SquareTransitHeightTests(unittest.TestCase):
+    def test_transit_uses_live_neighbour_and_excludes_held_stock(self):
+        from micromani_square_reach import square_transit_height
+        bounds=np.array([[[-.002,-.002,0.],[.002,.002,.005]],
+                         [[-.004,-.001,0.],[.004,.001,.040]],
+                         [[-.002,-.002,0.],[.002,.002,.003]]])
+        # The second solid lies on its side. Its world-space top is 0.206 + 0.004 m.
+        z=np.array([.28,.206,.199])
+        up=np.array([[0.,0.,1.],[1.,0.,0.],[0.,0.,1.]])
+        r=square_transit_height(bounds,z,up,0,.198)
+        self.assertAlmostEqual(r['highest_obstacle_m'],.210)
+        self.assertGreater(r['peg_origin_m']-r['motion_allowance_m'],.21299999)
+        # With the held pin tilted, the origin must rise by its protruding lower corner.
+        up[0]=[1.,0.,0.]
+        tilted=square_transit_height(bounds,z,up,0,.215)
+        self.assertAlmostEqual(tilted['highest_obstacle_m'],.215)
+        self.assertAlmostEqual(tilted['peg_origin_m']-tilted['motion_allowance_m'],.220)

@@ -53,10 +53,14 @@ class CarryChecks(unittest.TestCase):
     def test_transient_short_exposure_and_missing_evidence_stay_visible_after_recovery(self):
         good=dict(bilateral=True,axis_error_deg=.1,exposed_mm=4.0,passed=True)
         short=dict(good,exposed_mm=3.15,passed=False)
+        # Both contacts are high enough, but the second finger extends into the 3 mm insertion stroke.
+        obstructed=dict(good,free_pin_lengths_mm=[3.5,2.9])
+        clear=dict(good,free_pin_lengths_mm=[3.05,3.5])
         with tempfile.TemporaryDirectory() as temp:
             folder=Path(temp)
             for samples,expected_bad,expected_missing in (
-                    ([good,good,good],[],0),([good,short,good],[1],0),([good,None,good],[],1)):
+                    ([good,good,good],[],0),([good,short,good],[1],0),([good,None,good],[],1),
+                    ([clear,obstructed,clear],[1],0),([clear,clear,clear],[],0)):
                 public=[];expert=[]
                 for i,grasp in enumerate(samples):
                     public.append(dict(frame_index=i,timestamp=i/30,simulation_time=i/30,

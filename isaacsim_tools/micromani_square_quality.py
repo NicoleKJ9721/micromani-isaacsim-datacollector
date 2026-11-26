@@ -56,6 +56,11 @@ def held_square(peg_pose, finger_axis, contact_points):
             'passed': bool(bilateral and exposure >= 3.2 and tilt < 2.)}
 
 
+def fingers_clear_square_stroke(lengths_mm):
+    """Both fingers must leave the full 3 mm square insertion stroke unobstructed."""
+    return lengths_mm is not None and len(lengths_mm) == 2 and all(length >= 3. for length in lengths_mm)
+
+
 def free_pin_lengths_mm(peg_pose, insertion_end_z_mm, finger_poses, hull_vertices):
     """Axial distance from the square pin's insertion end to each finger's lowest CAD point."""
     axis=peg_pose[:3,2]

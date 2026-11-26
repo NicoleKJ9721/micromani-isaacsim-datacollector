@@ -58,7 +58,7 @@ def insertion_force(stationary_force, moving_force):
 
 def audit(directory, microscope):
     from micromani_robot_calibration import tcp
-    from micromani_square_quality import square_bore_clearance
+    from micromani_square_quality import square_bore_clearance, fingers_clear_square_stroke
 
     camera = geometry(microscope)['microscope']
     def lines(name):
@@ -123,8 +123,10 @@ def audit(directory, microscope):
             grasp = t.get('grasp')
             if grasp is None:
                 missing_grasp += 1
-            elif not grasp['passed'] and first_bad_grasp is None:
-                first_bad_grasp = i
+            elif first_bad_grasp is None:
+                lengths = grasp.get('free_pin_lengths_mm')
+                if not grasp['passed'] or ('free_pin_lengths_mm' in grasp and not fingers_clear_square_stroke(lengths)):
+                    first_bad_grasp = i
         if phase == 'align':
             tare.append(f['observation_force_torque'][:3])
         if phase in ('align','probe','insert','release'):

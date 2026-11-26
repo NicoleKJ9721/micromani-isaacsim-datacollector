@@ -68,7 +68,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         from micromani_square_finger_mesh import SquareFingerMeshes, SquareTrayMesh, square_contact_pairs
         from micromani_square_bore_mesh import PLATE, SquareBoreMesh, support_height, configure_square_seat_contacts
         from micromani_grip_sensing import create_finger_sensors, read_grip_sensors
-        from micromani_square_quality import TrayPartSpeeds, tray_body_view, held_square, free_pin_lengths_mm, square_contact_patch, pick_band_evidence, square_bore_clearance, axial_sweep_clearance, square_entry_target, configure_square_finger_contacts, ready_to_unload, early_single_contact
+        from micromani_square_quality import TrayPartSpeeds, tray_body_view, held_square, free_pin_lengths_mm, fingers_clear_square_stroke, square_contact_patch, pick_band_evidence, square_bore_clearance, axial_sweep_clearance, square_entry_target, configure_square_finger_contacts, ready_to_unload, early_single_contact
         from micromani_record_session import synchronize_cameras
 
         for setting in ('/exts/isaacsim.core.throttling/enable_async', '/app/asyncRendering',
@@ -257,6 +257,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             row = held_square(part, first[:3, 0], contacts)
             row['free_pin_lengths_mm'] = (free_pin_lengths_mm(part, insertion_end_z_mm, (first, second), tip_hulls)
                                           if row['bilateral'] else None)
+            row['passed'] = row['passed'] and fingers_clear_square_stroke(row['free_pin_lengths_mm'])
             row.update(pick_band_evidence((first, second), tip_hulls, tray_top_m),
                        finger_force_N=forces, finger_contacts=patches)
             return row
@@ -313,7 +314,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                             raise SquareTrialFailure(
                                 f"square hold lost during {phase} at frame {recording.session.frame_count - 1}: "
                                 f"bilateral={grasp['bilateral']}, exposed_mm={grasp['exposed_mm']}, "
-                                f"axis_error_deg={grasp['axis_error_deg']}")
+                                f"free_pin_lengths_mm={grasp['free_pin_lengths_mm']}, axis_error_deg={grasp['axis_error_deg']}")
                         current_grip = relative_pose(np.asarray(truth['finger_pose_m']),np.asarray(truth['peg_pose_m']))
                         if grip_reference is None:
                             grip_reference = current_grip

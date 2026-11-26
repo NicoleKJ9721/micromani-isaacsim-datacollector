@@ -64,7 +64,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         from micromani_square_finger_mesh import SquareFingerMeshes, square_contact_pairs
         from micromani_square_bore_mesh import PLATE, SquareBoreMesh, support_height, configure_square_seat_contacts
         from micromani_grip_sensing import create_finger_sensors, read_grip_sensors
-        from micromani_square_quality import held_square, pick_band_evidence, square_bore_clearance, axial_sweep_clearance, configure_square_finger_contacts, ready_to_unload, early_single_contact
+        from micromani_square_quality import held_square, square_contact_patch, pick_band_evidence, square_bore_clearance, axial_sweep_clearance, configure_square_finger_contacts, ready_to_unload, early_single_contact
         from micromani_record_session import synchronize_cameras
 
         for setting in ('/exts/isaacsim.core.throttling/enable_async', '/app/asyncRendering',
@@ -230,23 +230,25 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             phase_stamps[name] = float(world.current_time)
             phase_history.append(dict(phase=name,sim_time_s=float(world.current_time)))
         def grasp_readback(part, first, second):
-            contacts, forces = [], []
+            contacts, forces, patches = [], [], []
             for i in (1, 2):
-                active = [r for r in sensors['left', i].get_current_frame()['contacts']
-                          if peg_path in (r['body0'], r['body1']) and np.linalg.norm(r['impulse']) > 0]
-                contacts.append([r['position'] for r in active])
-                forces.append(sum(float(np.linalg.norm(r['impulse'])) * physics_hz for r in active))
+                raw = sensors['left', i].get_current_frame()['contacts']
+                points, force, patch = square_contact_patch(raw, peg_path, part, physics_hz)
+                contacts.append(points)
+                forces.append(force)
+                patches.append(patch)
             row = held_square(part, first[:3, 0], contacts)
-            row.update(pick_band_evidence((first, second), tip_hulls, tray_top_m), finger_force_N=forces)
+            row.update(pick_band_evidence((first, second), tip_hulls, tray_top_m),
+                       finger_force_N=forces, finger_contacts=patches)
             return row
 
         def evidence():
-            pr = pose(peg); br = pose(block); fr = pose(finger)
+            pr = pose(peg); br = pose(block); fr = pose(finger); other = pose(second_finger)
             tcp_pose = pose(wrist_body)
             tcp_pose[:3, 3] += tcp_pose[:3, :3] @ TCP_OFFSETS['left']
             return dict(phase=phase, peg_pose_m=pr.tolist(), block_pose_m=br.tolist(),
-                        finger_pose_m=fr.tolist(), tcp_pose_m=tcp_pose.tolist(),
-                        grasp=grasp_readback(pr, fr, pose(second_finger)), width_mm=width, operator_event=operator_event)
+                        finger_pose_m=fr.tolist(), second_finger_pose_m=other.tolist(), tcp_pose_m=tcp_pose.tolist(),
+                        grasp=grasp_readback(pr, fr, other), width_mm=width, operator_event=operator_event)
 
         def move(dest, steps, smooth=False, check_bore=False, cruise_s=None, watch_pick=False):
             nonlocal q, max_speed, last_truth, minimum_clearance_mm, peak_force_n, peak_block_drift_mm

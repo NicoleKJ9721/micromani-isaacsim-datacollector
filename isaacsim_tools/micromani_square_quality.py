@@ -18,6 +18,26 @@ def held_square(peg_pose, finger_axis, contact_points):
             'passed': bool(bilateral and exposure >= 3.2 and tilt < 2.)}
 
 
+def square_contact_patch(raw_contacts, peg_path, peg_pose, physics_hz):
+    """Preserve the position and raw impulse of each loaded fingertip-to-peg contact."""
+    points, patch = [], []
+    total_force = 0.
+    for contact in raw_contacts:
+        if peg_path not in (contact['body0'], contact['body1']):
+            continue
+        impulse = np.asarray(contact['impulse'])
+        magnitude = float(np.linalg.norm(impulse))
+        if magnitude == 0.:
+            continue
+        point = np.asarray(contact['position'])
+        points.append(point)
+        total_force += magnitude * physics_hz
+        local_mm = (point - peg_pose[:3, 3]) @ peg_pose[:3, :3] * 1000
+        patch.append(dict(point_peg_mm=local_mm.tolist(), raw_normal_world=np.asarray(contact['normal']).tolist(),
+                          raw_impulse_world_Ns=impulse.tolist(), peg_is_body0=contact['body0'] == peg_path))
+    return points, total_force, patch
+
+
 def pick_band_evidence(finger_poses, hull_vertices, tray_top_m):
     """Actual lowest CAD point of each finger, in mm above the WLT tray top."""
     heights = [float((pose[2, 3] - tray_top_m + (vertices @ pose[2, :3]).min()) * 1000)

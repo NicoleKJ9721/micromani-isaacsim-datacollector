@@ -3,10 +3,26 @@ import unittest
 from pathlib import Path
 import numpy as np
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'isaacsim_tools'))
-from micromani_square_quality import held_square, square_bore_clearance
+from micromani_square_quality import held_square, square_bore_clearance, square_contact_patch
 
 
 class SquareQualityTests(unittest.TestCase):
+    def test_contact_patch_keeps_loaded_peg_contacts_in_peg_coordinates(self):
+        peg = np.eye(4)
+        peg[:3,:3] = [[0,-1,0],[1,0,0],[0,0,1]]
+        peg[:3,3] = [.008,-.100,.200]
+        point = peg[:3,3] + peg[:3,:3] @ np.array([.00199,0,.0042])
+        source = dict(body0='finger',body1='peg',position=point,normal=[0,1,0],impulse=[0,3e-5,4e-5])
+        active = [source, dict(source,body0='peg',body1='finger',impulse=[0,0,1e-5]),
+                  dict(source,body1='table'),dict(source,impulse=[0,0,0])]
+        points, force, patch = square_contact_patch(active,'peg',peg,1000)
+        np.testing.assert_allclose(points,[point,point])
+        self.assertAlmostEqual(force,.060)
+        self.assertEqual([item['peg_is_body0'] for item in patch],[False,True])
+        np.testing.assert_allclose(patch[0]['point_peg_mm'],[1.99,0,4.2],atol=1e-9)
+        np.testing.assert_allclose(patch[0]['raw_impulse_world_Ns'],source['impulse'])
+        self.assertEqual(square_contact_patch([], 'peg',peg,1000),([],0.,[]))
+
     def test_exposure_uses_nearest_contact_on_either_finger(self):
         result = held_square(np.eye(4), [0, 0, 1], [[[0, .002, .0041]], [[0, -.002, .0031]]])
         self.assertAlmostEqual(result['exposed_mm'], 3.1)

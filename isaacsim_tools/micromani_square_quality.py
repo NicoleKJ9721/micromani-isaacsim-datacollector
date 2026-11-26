@@ -13,6 +13,20 @@ def tray_body_view(stage, simulation_view):
     return view
 
 
+def allow_idle_stock_sleep(stage, stock_paths, peg_path, block_path):
+    """Let unhandled stock sleep and wake through normal PhysX contacts after pickup."""
+    threshold = 5e-5
+    changed = []
+    for path in stock_paths:
+        if path in (peg_path, block_path):
+            continue
+        attr = stage.GetPrimAtPath(path).GetAttribute('physxRigidBody:sleepThreshold')
+        if attr.Get() == 0.:
+            attr.Set(threshold)
+            changed.append(path)
+    return dict(parts=changed, sleep_threshold=threshold)
+
+
 class TrayPartSpeeds:
     """Track the maximum linear speed of any tray part, including incidental contacts."""
     def __init__(self, paths):

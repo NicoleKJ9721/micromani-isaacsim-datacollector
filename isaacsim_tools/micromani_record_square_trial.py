@@ -572,6 +572,11 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                       measured_lift_mm=rise, phases=rows, pick_attempts=attempts, passed=picked)
         (out / 'pickup.json').write_text(json.dumps(result, indent=2, allow_nan=False))
         if result['passed']:
+            from micromani_square_quality import allow_idle_stock_sleep
+            stock_paths = list(stock_bodies.prim_paths)
+            sleep_settings = allow_idle_stock_sleep(stage, stock_paths, peg_path, block.prim_paths[0])
+            randomization['idle_stock_sleep'] = dict(after_pickup_frames=recording.session.frame_count,
+                                                     **sleep_settings)
             initial_block = pose(block)[:3, 3].copy()
             def align_part(xyz, speed_mm_s, check_bore=False):
                 # Re-measure the held peg at each transfer. Command only the robot's joint drives.
@@ -586,7 +591,6 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                 move(dest,0,check_bore=check_bore,cruise_s=seconds)
             lifted_xyz = pose(peg)[:3, 3].copy()
             bounds = []
-            stock_paths = list(stock_bodies.prim_paths)
             for path in stock_paths:
                 vertices = stage_triangles(stage, path+'/Mesh', path)
                 bounds.append([vertices.min(axis=0), vertices.max(axis=0)])

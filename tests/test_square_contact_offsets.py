@@ -30,6 +30,33 @@ class SquareContactOffsetsTests(unittest.TestCase):
             self.assertAlmostEqual(prim.GetAttribute('physxCollision:contactOffset').Get()*1e6,7.,places=5)
 
 
+    def test_only_unhandled_tray_bodies_with_disabled_sleep_get_a_threshold(self):
+        try:
+            from pxr import Usd, UsdPhysics
+        except ImportError:
+            self.skipTest('requires OpenUSD')
+        from micromani_square_quality import allow_idle_stock_sleep
+        stage = Usd.Stage.Open(STAGE_PATH)
+        stage.SetEditTarget(stage.GetSessionLayer())
+        parts = [prim for prim in stage.GetPrimAtPath('/World/TableParts').GetChildren()
+                 if prim.HasAPI(UsdPhysics.RigidBodyAPI)]
+        paths = [str(prim.GetPath()) for prim in parts]
+        peg = '/World/TableParts/peg_L3_2'
+        block = '/World/TableParts/block_1'
+        custom = '/World/TableParts/peg_L1_1'
+        attrs = {path: stage.GetPrimAtPath(path).GetAttribute('physxRigidBody:sleepThreshold')
+                 for path in paths}
+        attrs[custom].Set(2e-5)
+        before = {path: attr.Get() for path, attr in attrs.items()}
+        self.assertEqual(before[peg], 0.)
+        self.assertEqual(before[block], 0.)
+        report = allow_idle_stock_sleep(stage, paths, peg, block)
+        changed = set(paths) - {peg, block, custom}
+        self.assertEqual(set(report['parts']), changed)
+        for path, attr in attrs.items():
+            self.assertAlmostEqual(attr.Get(), 5e-5 if path in changed else before[path], places=10)
+        self.assertFalse(stage.GetRootLayer().dirty)
+
     def test_kz_support_offsets_are_applied_to_the_session_only(self):
         try:
             from pxr import Usd

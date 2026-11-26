@@ -50,6 +50,31 @@ class CarryChecks(unittest.TestCase):
             self.assertAlmostEqual(report['slip_mm'],.12)
             self.assertFalse(report['checks']['grip_slip'])
 
+    def test_successful_grasp_is_tracked_from_lift_and_restarts_after_a_pick_retry(self):
+        identity = np.eye(4)
+        with tempfile.TemporaryDirectory() as temp:
+            folder = Path(temp)
+            for phases, shifts, second_shifts, expected in [
+                    (['lift','lift','carry'],[0.,.12,.12],[0.,0.,0.],.12),
+                    (['lift','lift','carry'],[0.,0.,0.],[0.,.13,0.],.13),
+                    (['lift','lift','pick_retry','close','lift','carry'],[0.,.12,.2,.3,.3,.31],[0.]*6,.01)]:
+                public, expert = [], []
+                for i,(phase,shift_mm) in enumerate(zip(phases,shifts)):
+                    peg = identity.copy()
+                    peg[0,3] = shift_mm*.001
+                    second = identity.copy()
+                    second[0,3] = second_shifts[i]*.001
+                    public.append(dict(frame_index=i,timestamp=i/30,simulation_time=i/30,
+                                       measured_state=list(DEFAULT_HOME_ACTION),observation_force_torque=[0.]*12))
+                    expert.append(dict(frame_index=i,sim_time_s=i/30,phase=phase,width_mm=3.98,
+                                       peg_pose_m=peg.tolist(),finger_pose_m=identity.tolist(),
+                                       block_pose_m=identity.tolist(),second_finger_pose_m=second.tolist(),grasp=dict(passed=True)))
+                for name,rows in [('frames',public),('expert',expert)]:
+                    (folder/(name+'.jsonl')).write_text(''.join(json.dumps(r)+'\n' for r in rows))
+                result=audit(folder,load_config())
+                self.assertAlmostEqual(result['slip_mm'],expected)
+                self.assertEqual(result['checks']['grip_slip'],expected<.1)
+
     def test_transient_short_exposure_and_missing_evidence_stay_visible_after_recovery(self):
         good=dict(bilateral=True,axis_error_deg=.1,exposed_mm=4.0,passed=True)
         short=dict(good,exposed_mm=3.15,passed=False)

@@ -9,7 +9,7 @@ import numpy as np
 from micromani_microscope import geometry
 
 
-HELD_PHASES = {'carry','align','insert','probe','withdraw','approach_bore'}
+HELD_PHASES = {'lift','carry','align','insert','probe','withdraw','approach_bore'}
 
 
 def relative_pose(finger, peg):
@@ -27,6 +27,19 @@ def grip_drift(reference, current):
     shift = np.linalg.norm(current[:3, 3] - reference[:3, 3]) * 1000
     angle = angle_deg(reference[:3, :3].T @ current[:3, :3])
     return float(shift), angle
+
+
+def sampled_grip_drift(reference, truth):
+    """Return the grasp reference and the largest shift and turn at either recorded finger."""
+    peg = np.asarray(truth['peg_pose_m'])
+    fingers = [truth['finger_pose_m']]
+    if 'second_finger_pose_m' in truth:
+        fingers.append(truth['second_finger_pose_m'])
+    current = [relative_pose(np.asarray(finger),peg) for finger in fingers]
+    if reference is None:
+        return current, 0., 0.
+    drift = [grip_drift(start,now) for start,now in zip(reference,current,strict=True)]
+    return reference, max(shift for shift,_ in drift), max(turn for _,turn in drift)
 
 
 def projected_box(pose, width_mm, height_mm, camera):
@@ -84,6 +97,8 @@ def audit(directory, microscope):
     held_frames = 0
     missing_grasp = 0
     first_bad_grasp = None
+    # A safe return to the stock pocket starts a fresh grasp.
+    last_pick_retry = max((i for i,t in enumerate(truth) if t['phase']=='pick_retry'),default=-1)
     for i, (f, t) in enumerate(zip(frames, truth)):
         stamp, phase = f['simulation_time'], t['phase']
         if i != f['frame_index'] or i != t['frame_index'] or abs(stamp-t['sim_time_s']) > 1e-6:
@@ -93,7 +108,7 @@ def audit(directory, microscope):
                 insertion_peaks.append(insertion_force(tare[-6:],load))
             tare,load = [],[]
         phases.add(phase)
-        peg, block, finger = [np.asarray(t[k]) for k in ('peg_pose_m','block_pose_m','finger_pose_m')]
+        peg, block = [np.asarray(t[k]) for k in ('peg_pose_m','block_pose_m')]
         measured = f['measured_state']
         if ('tcp_pose_m' in t) != measured_tcp:
             raise ValueError(f'inconsistent TCP pose source at frame {i}')
@@ -112,13 +127,10 @@ def audit(directory, microscope):
                 max_part_speed = max(max_part_speed, float(np.linalg.norm(pose[:3,3] - prev[name])) / dt)
         prev = {'phase':phase, 'stamp':stamp, 'tip':tip, 'jaw':measured[6],
                 'peg':peg[:3,3], 'block':block[:3,3]}
-        if phase == 'carry' and ref is None:
-            ref = relative_pose(finger, peg)
-        if phase in HELD_PHASES and ref is not None:
-            slip, angle = grip_drift(ref, relative_pose(finger, peg))
+        if phase in HELD_PHASES and i>last_pick_retry:
+            ref, slip, angle = sampled_grip_drift(ref,t)
             max_slip, max_turn = max(max_slip, slip), max(max_turn, angle)
             moving_with_grip += 1
-        if phase in HELD_PHASES:
             held_frames += 1
             grasp = t.get('grasp')
             if grasp is None:

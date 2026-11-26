@@ -16,6 +16,10 @@ class SquareTrialFailure(Exception):
     """A physically unsuccessful episode with valid sensor data."""
 
 
+class LiftInterrupted(Exception):
+    """Stop the current lift and check whether a retry from the pocket is possible."""
+
+
 class InsertionInterrupted(Exception):
     def __init__(self, reason, height_mm, force_n):
         super().__init__(reason)
@@ -62,7 +66,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         from micromani_collect_isaac import get_dof_names, apply_control_action, get_control_state, read_force_torque
         from micromani_motion import drive_targets
         from micromani_square_motion import SquareStroke, InsertionMonitor, SquareLoadedTurn
-        from micromani_square_trajectory import audit, HELD_PHASES, relative_pose, grip_drift
+        from micromani_square_trajectory import audit, HELD_PHASES, sampled_grip_drift
         from micromani_clearance import PlatformClearance, stage_triangles
         from micromani_square_events import recorded_events
         from micromani_square_finger_mesh import SquareFingerMeshes, SquareTrayMesh, square_contact_pairs
@@ -289,6 +293,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                         platform.check(start, dest)
                     except ValueError as exc:
                         raise SquareTrialFailure(str(exc)) from exc
+            pending_lift_stop = None
             for tick in range(1, steps + 1):
                 u = tick / steps
                 if profile is not None:
@@ -310,19 +315,20 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                                      q, fingers, truth)
                     if phase in HELD_PHASES:
                         grasp = truth['grasp']
+                        problem = None
                         if not grasp['passed']:
-                            check_grasp_batch()
-                            raise SquareTrialFailure(
-                                f"square hold lost during {phase} at frame {recording.session.frame_count - 1}: "
-                                f"bilateral={grasp['bilateral']}, exposed_mm={grasp['exposed_mm']}, "
-                                f"free_pin_lengths_mm={grasp['free_pin_lengths_mm']}, axis_error_deg={grasp['axis_error_deg']}")
-                        current_grip = relative_pose(np.asarray(truth['finger_pose_m']),np.asarray(truth['peg_pose_m']))
-                        if grip_reference is None:
-                            grip_reference = current_grip
-                        shift_mm,turn_deg = grip_drift(grip_reference,current_grip)
-                        if shift_mm >= .1 or turn_deg >= 1.:
-                            check_grasp_batch()
-                            raise SquareTrialFailure(f'square grip changed during {phase}: {shift_mm:.6f} mm, {turn_deg:.6f} deg')
+                            problem = (f"square hold lost during {phase} at frame {recording.session.frame_count - 1}: "
+                                       f"bilateral={grasp['bilateral']}, exposed_mm={grasp['exposed_mm']}, "
+                                       f"free_pin_lengths_mm={grasp['free_pin_lengths_mm']}, axis_error_deg={grasp['axis_error_deg']}")
+                        else:
+                            grip_reference,shift_mm,turn_deg = sampled_grip_drift(grip_reference,truth)
+                            if shift_mm >= .1 or turn_deg >= 1.:
+                                problem = f'square grip changed during {phase}: {shift_mm:.6f} mm, {turn_deg:.6f} deg'
+                        if problem:
+                            if phase != 'lift':
+                                check_grasp_batch()
+                                raise SquareTrialFailure(problem)
+                            pending_lift_stop = problem
                 drive_targets(robot, indices, recording.drive(q, u) if recording else q)
                 world.step(render=False)
                 if recording:
@@ -336,6 +342,9 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                         raise SquareTrialFailure(f'tray part speed reached {stock_speed.maximum:.6f} m/s on {stock_speed.peak_part} at step {step_number}')
                     _, rounded = read_force_torque(robot, indices, 'HKVL-36A')
                     recording.wrist.update(rounded,1/physics_hz)
+                    if pending_lift_stop:
+                        check_grasp_batch()
+                        raise LiftInterrupted(pending_lift_stop)
                     if watch_pick and recording.applied[6]*1000>width/2+.090:
                         loads=read_grip_sensors(sensors)['left']['finger_contact_n']
                         if max(loads)>1e-5:
@@ -506,18 +515,27 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             lift_key = 'lifted' if attempt==0 else f'lifted_retry{attempt}'
             measure(closed_key)
             rise = 0.
+            picked = False
+            lift_interruption = None
             if early_contact is None and rows[closed_key]['passed']:
+                grip_reference = None
                 mark('lift')
-                move(target(lift_z,jaw),math.ceil(1.875 * 3./.9*physics_hz),smooth=True)
-                move(q,round(.2*physics_hz))
-                lifted = measure(lift_key)
-                rise = 1000 * (lifted - initial)
-            picked = bool(2.8 <= rise <= 3.2 and lift_key in rows and rows[lift_key]['passed'])
+                try:
+                    move(target(lift_z,jaw),math.ceil(1.875 * 3./.9*physics_hz),smooth=True)
+                    move(q,round(.2*physics_hz))
+                    lifted = measure(lift_key)
+                    rise = 1000 * (lifted - initial)
+                    if 2.8 <= rise <= 3.2 and rows[lift_key]['passed']:
+                        apply_style()
+                        picked = True
+                except LiftInterrupted as failure:
+                    lift_interruption = str(failure)
+                    rise = 1000 * (pose(peg)[2,3] - initial)
             attempts.append(dict(attempt=attempt+1, planned_displacement_xy_mm=offset_xy_mm.tolist(), descent_full_opening_mm=opening*2000, early_contact=early_contact,
-                                 lifted_mm=rise, closed=closed_key, lifted=lift_key if lift_key in rows else None, passed=picked))
+                                 lifted_mm=rise, closed=closed_key, lifted=lift_key if lift_key in rows else None, passed=picked,
+                                 lift_interruption=lift_interruption))
             operator_event = None
             if picked:
-                apply_style()
                 break
             if attempt == 2:
                 break

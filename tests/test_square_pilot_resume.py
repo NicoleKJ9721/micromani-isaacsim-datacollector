@@ -45,6 +45,24 @@ class SquarePilotResumeTests(unittest.TestCase):
             self.assertFalse(collect(root,ROWS[:1],True,invalid))
             self.assertEqual(len(list((root/'30000').glob('attempt_*'))),2)
 
+    def test_explicit_failed_initialization_is_not_reused_by_resume(self):
+        from record_square_pilots import passed
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)
+            d=root/'trial'
+            (d/'raw').mkdir(parents=True)
+            quality=dict(passed=True,counted_as_accepted_demonstration=True)
+            ep=dict(status='saved',frames=10,randomization={'schedule':ROWS[0]},quality=quality,outcome='success')
+            (d/'raw/session.json').write_text(json.dumps({'episodes':[ep]}))
+            (d/'quality.json').write_text(json.dumps(quality))
+            (root/'engine.physics.json').write_text(json.dumps(dict(physics_log_clean=True,child_exit_code=0)))
+            self.assertTrue(passed(root,ROWS[0],formal=True))
+            marker=d/'physics_initialization.json'
+            marker.write_text(json.dumps(dict(valid=False,checked_steps=32)))
+            self.assertFalse(passed(root,ROWS[0],formal=True))
+            marker.write_text(json.dumps(dict(valid=True,checked_steps=960)))
+            self.assertTrue(passed(root,ROWS[0],formal=True))
+
     def test_active_writer_owns_the_session(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)/'pilots'

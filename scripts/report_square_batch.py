@@ -12,7 +12,22 @@ EVENTS = {'pickup_retries': 'retry_pick', 'insertion_retries': 'retry_insert',
 
 def read_attempt(directory):
     root = directory.resolve()
-    session = json.loads((root/'raw/session.json').read_text())
+    session_path=root/'raw/session.json'
+    init_file=root/'physics_initialization.json'
+    init=json.loads(init_file.read_text()) if init_file.is_file() else None
+    if init is not None and init['valid'] is False and not session_path.exists() and not (root/'quality.json').exists():
+        engine=json.loads((root.parent/'engine.physics.json').read_text())
+        if not engine['physics_log_clean'] or engine['child_exit_code']!=1 or (root/'error.log').exists():
+            raise ValueError(f'invalid physics engine run: {root}')
+        plan=init.get('schedule')
+        if not plan or plan['task']!='T3':
+            raise ValueError(f'no T3 schedule for failed initialization: {root}')
+        return dict(trial=str(root),seed=plan['seed'],batch=plan['batch'],level=plan['tier'],
+                    pocket=plan['pocket'],frames=0,duration_s=0.,accepted=False,passed=False,
+                    initialization_failed=True,formal=init['formal'],reasons=[init['reason']],
+                    contact_untrusted=False,scheduled={event:plan[key] for event,key in EVENTS.items()},
+                    observed=None,errors={},lights={})
+    session = json.loads(session_path.read_text())
     episode, = session['episodes']
     quality = json.loads((root/'quality.json').read_text())
     if episode['status'] != 'saved' or episode['quality'] != quality or not episode['frames']:
@@ -21,10 +36,8 @@ def read_attempt(directory):
     plan = rnd['schedule']
     if plan['task'] != 'T3' or rnd['seed'] != plan['seed'] or rnd['level'] != plan['tier']:
         raise ValueError(f'inconsistent square task schedule: {root}')
-    if (root/'physics_initialization.json').exists():
-        init = json.loads((root/'physics_initialization.json').read_text())
-        if init['valid'] is not True:
-            raise ValueError(f'invalid physics initialization: {root}')
+    if init is not None and init['valid'] is not True:
+        raise ValueError(f'invalid physics initialization: {root}')
     accepted = quality['counted_as_accepted_demonstration']
     engine_file=root.parent/'engine.physics.json'
     if accepted and not engine_file.is_file():
@@ -126,9 +139,11 @@ def summarize(rows):
             elif isinstance(value,list):
                 for axis, v in enumerate(value):
                     errors[f'{key}[{axis}]'].append(v)
+    durations=[r['duration_s'] for r in rows if r['frames']>0]
     return dict(batch=rows[0]['batch'], attempts=len(rows), frames=sum(r['frames'] for r in rows),
                 unique_seeds=len({r['seed'] for r in rows}), passed_trials=len(rows)-len(failures),
-                failures=len(failures), accepted=len(accepted), mean_duration_s=mean(r['duration_s'] for r in rows),
+                failures=len(failures), accepted=len(accepted), initialization_failures=sum(r.get('initialization_failed',False) for r in rows),
+                mean_duration_s=mean(durations) if durations else None,
                 tiers_attempted=dict(Counter(r['level'] for r in rows)), tiers_accepted=dict(Counter(r['level'] for r in accepted)),
                 failure_causes=dict(causes), observed=observed, accepted_event_coverage=coverage,
                 scheduled={event:sum(r['scheduled'][event] for r in rows) for event in EVENTS},
@@ -139,9 +154,13 @@ def summarize(rows):
 def markdown(report):
     n = report['attempts']
     lines = [f"# 方轴插装批次 {report['batch']} 试次统计", '',
-             f"共 {n} 次已保存试验，涉及 {report['unique_seeds']} 个种子、{report['frames']} 帧。"
-             f"通过 {report['passed_trials']}/{n} 次，失败 {report['failures']}/{n} 次，正式计数 {report['accepted']} 条。"
-             f"平均录制时长 {report['mean_duration_s']:.2f} s。", '']
+             f"共 {n} 次试验，涉及 {report['unique_seeds']} 个种子、{report['frames']} 帧。"
+             f"通过 {report['passed_trials']}/{n} 次，失败 {report['failures']}/{n} 次，正式计数 {report['accepted']} 条。"]
+    if report.get('initialization_failures'):
+        lines[-1]+=f"其中复位阶段失败 {report['initialization_failures']} 次。"
+    if report['mean_duration_s'] is not None:
+        lines[-1]+=f"平均录制时长 {report['mean_duration_s']:.2f} s。"
+    lines.append('')
     check=report['batch_quality']
     if check['attempts']:
         labels={'success_rate':'正式成功率低于 80%','dominant_failure':'同一原因涉及至少半数失败试次',

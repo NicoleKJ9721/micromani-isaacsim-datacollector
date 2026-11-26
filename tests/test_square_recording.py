@@ -19,6 +19,37 @@ from test_sim_recording import config
 
 
 class SquareRecordingTests(unittest.TestCase):
+    def test_pre_record_physics_includes_a_transient_between_camera_frames(self):
+        from micromani_record_square_trial import advance_square_physics
+        from unittest.mock import Mock
+
+        world=Mock()
+        world.tick=0
+        def advance(*,render):
+            self.assertFalse(render)
+            world.tick+=1
+        world.step.side_effect=advance
+        quat=np.array([[1.,0.,0.,0.]])
+        def view(index):
+            def measured():
+                # At time step 4 the peg crosses the support surface, then recovers.
+                z=-1.e-6 if index==0 and world.tick==4 else 3.e-6
+                return np.array([[float(index),float(world.tick),z]]),quat
+            return SimpleNamespace(get_world_poses=measured)
+        bodies=[view(i) for i in range(4)]
+        pending=[];counts=[];hits=[]
+        def flush():
+            poses=np.asarray(pending)
+            counts.append(len(poses))
+            hits.extend(poses[poses[:,0,2]<0,0,1].tolist())
+            np.testing.assert_array_equal(poses[0,:,0],np.arange(4))
+            pending.clear()
+        for _ in range(37):
+            advance_square_physics(world,bodies,pending,flush)
+        flush()
+        self.assertEqual(counts,[32,5])
+        self.assertEqual(hits,[4])
+
     def test_replay_pose_layout_matches_native_link_and_stock_order(self):
         from micromani_square_recording import SquareScenePoses
 

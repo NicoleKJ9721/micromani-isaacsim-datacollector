@@ -88,6 +88,30 @@ class TestSquareBatchReport(unittest.TestCase):
         with self.assertRaisesRegex(ValueError,'one batch'):
             summarize([a,dict(a,trial='b',batch=2)])
 
+    def test_startup_collision_counts_as_an_attempt_without_a_recorded_episode(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            trial_dir=Path(tmp)/'trial'
+            trial_dir.mkdir()
+            plan=dict(task='T3',batch=1,seed=30002,pocket='F3-1',tier=3,
+                      retry_pick=False,retry_insert=False,correction_demo=False)
+            init=dict(valid=False,checked_steps=32,reason='square peg intersects tray at physics step 4',
+                      schedule=plan,formal=True)
+            (trial_dir/'physics_initialization.json').write_text(json.dumps(init))
+            engine=trial_dir.parent/'engine.physics.json'
+            engine.write_text(json.dumps(dict(physics_log_clean=True,child_exit_code=1)))
+            failed=read_attempt(trial_dir)
+            out=summarize([failed])
+            self.assertEqual((out['attempts'],out['accepted'],out['frames'],out['initialization_failures']),(1,0,0,1))
+            self.assertIsNone(out['mean_duration_s'])
+            self.assertEqual(out['batch_quality']['failure_causes'],{'peg_tray_mesh_intersection':1})
+            self.assertIn('复位阶段失败 1 次',markdown(out))
+            mixed=summarize([failed,trial('recorded',passed=True)])
+            self.assertEqual(mixed['mean_duration_s'],2.1)
+            self.assertEqual(mixed['frames'],63)
+            engine.write_text(json.dumps(dict(physics_log_clean=False,child_exit_code=2)))
+            with self.assertRaisesRegex(ValueError,'invalid physics'):
+                read_attempt(trial_dir)
+
     def test_native_validity_marker_and_engine_report_override_quality(self):
         with tempfile.TemporaryDirectory() as tmp:
             root=Path(tmp)/'trial'

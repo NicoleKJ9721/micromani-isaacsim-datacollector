@@ -31,6 +31,9 @@ def passed(folder,row,formal=False):
     engine=json.loads(physics.read_text())
     if not engine['physics_log_clean'] or engine['child_exit_code']!=0:
         return False
+    init=folder/'trial/physics_initialization.json'
+    if init.is_file() and json.loads(init.read_text())['valid'] is not True:
+        return False
     result=json.loads(quality.read_text())
     episode,=json.loads(session.read_text())['episodes']
     if episode['randomization']['schedule']!=row:

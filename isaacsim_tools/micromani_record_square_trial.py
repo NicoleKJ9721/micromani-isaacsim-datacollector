@@ -12,6 +12,15 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'isaacsim_tools'))
 
 
+def advance_square_physics(world, bodies, pose_batch, check_batch):
+    """Keep a measured pose for every physics step, including initial settling."""
+    world.step(render=False)
+    readings = [body.get_world_poses() for body in bodies]
+    pose_batch.append([np.r_[xyz[0], quat[0]] for xyz,quat in readings])
+    if len(pose_batch) >= 32:
+        check_batch()
+
+
 class SquareTrialFailure(Exception):
     """A physically unsuccessful episode with valid sensor data."""
 
@@ -139,6 +148,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         finger = body('/micromanipulator/link_finger1_left')
         second_finger = body('/micromanipulator/link_finger2_left')
         wrist_body = body('/micromanipulator/link6_left')
+        audit_bodies = (peg, finger, second_finger, block)
         tip_hulls = []
         for index in (1, 2):
             path = f'/micromanipulator/link_finger{index}_left'
@@ -330,12 +340,8 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                                 raise SquareTrialFailure(problem)
                             pending_lift_stop = problem
                 drive_targets(robot, indices, recording.drive(q, u) if recording else q)
-                world.step(render=False)
+                advance_square_physics(world, audit_bodies, pose_batch, check_grasp_batch)
                 if recording:
-                    body_states = [view.get_world_poses() for view in (peg,finger,second_finger,block)]
-                    pose_batch.append([np.r_[pos[0],quat[0]] for pos,quat in body_states])
-                    if len(pose_batch) >= 32:
-                        check_grasp_batch()
                     step_number = round(world.current_time * physics_hz)
                     if not stock_speed.observe(stock_bodies.get_velocities(), step_number):
                         check_grasp_batch()
@@ -442,6 +448,11 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         initial_robot = q.copy()
         apply_control_action(robot, indices, q.tolist())
         move(q, physics_hz//2)
+        check_grasp_batch()
+        if mesh_steps != physics_hz//2:
+            raise RuntimeError(f'incomplete initial square collision audit: {mesh_steps} steps')
+        (out/'physics_initialization.json').write_text(json.dumps(dict(valid=True,checked_steps=mesh_steps)))
+        mesh_steps = 0
         initial = measure('settled')
         randomization = dict(physics_hz=physics_hz,seed=seed,level=level,slot=slot,peg=peg_path,peg_reset=peg_reset,
                              block_reset=block_reset,lights=lighting,requested_pick_height_above_tray_mm=pick_height_mm,
@@ -788,6 +799,12 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         result['passed'] = not result['fail_reasons']
         return save_trial(result)
     except SquareTrialFailure as failure:
+        if recording is None:
+            report = dict(valid=False, checked_steps=mesh_steps, reason=str(failure), schedule=plan, formal=formal,
+                          peg_tray=tray_hits, finger_peg=mesh_hits, finger_holder=holder_hits)
+            (out/'physics_initialization.json').write_text(json.dumps(report,indent=2))
+            print('SQUARE_INITIALIZATION_FAILED', failure, flush=True)
+            return False
         result = dict(passed=False, fail_reasons=[str(failure)], sim_time_s=float(world.current_time),
                       phase_times_s=phase_stamps,phase_history=phase_history, phases=rows, insertion_attempts=insertion_attempts,
                       peak_wrist_force_above_tare_physics_N=peak_force_n if force_tare is not None else None,

@@ -36,6 +36,15 @@ class SquareRecordingTests(unittest.TestCase):
             self.assertEqual(job.applied,later)
             job.wrist.update([0.]*12,1/960)
             images={key:(np.zeros(contract.camera_shapes[key],np.uint8),1.) for key in contract.camera_keys}
+            for rgb,_ in images.values():
+                rgb[0,0]=255
+            bad='microscope_roi'
+            images[bad][0][0,0]=0
+            with patch('micromani_square_recording.synchronize_cameras',return_value=images):
+                with self.assertRaisesRegex(ValueError,'black frame.*microscope_roi'):
+                    job.append(SimpleNamespace(current_time=1.),{},initial,later,[0.]*4,{})
+            self.assertEqual(job.session.frame_count,0)
+            images[bad][0][0,0]=255
             with patch('micromani_square_recording.synchronize_cameras',return_value=images):
                 job.append(SimpleNamespace(current_time=1.),{},initial,later,[0.]*4,{'peg_pose_m':np.eye(4).tolist()})
             job.finish(None,{'trial_kind':'sensor_check'})

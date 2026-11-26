@@ -49,6 +49,8 @@ class SquareRecording:
         images = {}
         times = dict(state=float(world.current_time),force=float(world.current_time))
         for name, (rgb, stamp) in samples.items():
+            if not rgb.any():
+                raise ValueError(f'black frame from {name} at simulation time {stamp:.6f} s')
             output = io.BytesIO()
             Image.fromarray(rgb).save(output,format='PNG',compress_level=1)
             images[name] = output.getvalue()

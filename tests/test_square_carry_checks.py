@@ -74,3 +74,26 @@ class CarryChecks(unittest.TestCase):
                 self.assertEqual(report['held_grasp']['first_failed_frame'],next(iter(expected_bad),None))
                 self.assertEqual(report['held_grasp']['missing_frames'],expected_missing)
                 self.assertEqual(report['held_grasp']['frames'],len(samples))
+
+    def test_microscope_checks_precontact_retries_and_seated_parts(self):
+        cfg=load_config()
+        phases=['align','probe','align','insert','release']
+        with tempfile.TemporaryDirectory() as temp:
+            folder=Path(temp)
+            for outside in (None,0,1,4):
+                with self.subTest(outside=outside):
+                    public=[];expert=[]
+                    for i,phase in enumerate(phases):
+                        part=np.eye(4);part[:3,3]=cfg['target_world_m']
+                        block=part.copy()
+                        if i==outside:
+                            block[0,3]+=.1
+                        public.append(dict(frame_index=i,timestamp=i/30,simulation_time=i/30,
+                                           measured_state=list(DEFAULT_HOME_ACTION),observation_force_torque=[0.]*12))
+                        expert.append(dict(frame_index=i,sim_time_s=i/30,phase=phase,width_mm=3.98,
+                                           peg_pose_m=part.tolist(),block_pose_m=block.tolist(),
+                                           finger_pose_m=part.tolist(),tcp_pose_m=part.tolist()))
+                    for name,rows in [('frames',public),('expert',expert)]:
+                        (folder/(name+'.jsonl')).write_text(''.join(json.dumps(r)+'\n' for r in rows))
+                    report=audit(folder,cfg)
+                    self.assertEqual(report['checks']['microscope_framing'],outside is None)

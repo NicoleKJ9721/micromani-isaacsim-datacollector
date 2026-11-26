@@ -79,7 +79,7 @@ def audit(directory, microscope):
     tare, load = [], []
     insertion_peaks = []
     view = {}
-    insertion_in_frame = True
+    first_outside = None
     moving_with_grip = 0
     held_frames = 0
     missing_grasp = 0
@@ -127,14 +127,18 @@ def audit(directory, microscope):
                 first_bad_grasp = i
         if phase == 'align':
             tare.append(f['observation_force_torque'][:3])
-        if phase == 'insert':
-            load.append(f['observation_force_torque'][:3])
+        if phase in ('align','probe','insert','release'):
             boxes = {'peg':projected_box(peg, t['width_mm'], 5., camera),
                      'block':projected_box(block, 6., 3., camera)}
-            insertion_in_frame &= all(x['in_frame'] for x in boxes.values())
-            if 'first' not in view:
-                view['first'] = boxes
-            view['last'] = boxes
+            if first_outside is None and not all(b['in_frame'] for b in boxes.values()):
+                first_outside = dict(frame=i,phase=phase,boxes=boxes)
+            if phase == 'insert':
+                view.setdefault('first',boxes)
+                view['last'] = boxes
+            else:
+                view[phase] = boxes
+        if phase == 'insert':
+            load.append(f['observation_force_torque'][:3])
             clearance = square_bore_clearance(peg, block, t['width_mm'])
             if clearance is not None:
                 min_wall = clearance if min_wall is None else min(clearance, min_wall)
@@ -160,7 +164,7 @@ def audit(directory, microscope):
         'part_speed': max_part_speed < .2,
         'left_wrist_load': peak is not None and peak < .5,
         'square_wall': min_wall is not None and min_wall >= 0,
-        'microscope_framing': bool(view and insertion_in_frame)}
+        'microscope_framing': bool('first' in view and first_outside is None)}
     return dict(frame_count=len(frames), duration_s=duration, sample_hz=30, checks=checks,
                 tcp_source='rigid_body' if measured_tcp else 'measured_joint_fk',
                 fail_reasons=[key for key,passed in checks.items() if not passed],
@@ -169,7 +173,7 @@ def audit(directory, microscope):
                                 first_failed_frame=first_bad_grasp),
                 maximum_part_speed_m_s=max_part_speed, slip_mm=max_slip if moving_with_grip else None,
                 slip_deg=max_turn if moving_with_grip else None, wrist_peak_above_tare_N=peak,
-                wall_clearance_mm=min_wall, visible_boxes=view)
+                wall_clearance_mm=min_wall, visible_boxes=view,first_outside_microscope=first_outside)
 
 
 if __name__ == '__main__':

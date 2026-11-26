@@ -1,5 +1,6 @@
 """Count demonstrated square-task behaviours from recorded phases and measured stops."""
 import json
+from itertools import groupby
 
 import numpy as np
 from micromani_square_quality import axial_sweep_clearance
@@ -82,7 +83,41 @@ def observed_events(frames, quality):
     return summary
 
 
+def operator_motion_witnesses(tags, positions_m, latency_frames):
+    """Measure each tagged pause or world-Y adjustment in the recorded TCP samples."""
+    positions=np.asarray(positions_m,dtype=float)
+    witnesses=[]
+    for (phase,kind,dy),indices in groupby(range(len(tags)),key=tags.__getitem__):
+        if kind not in ('pause','lateral_adjustment'):
+            continue
+        group=list(indices)
+        start,end=group[0],group[-1]
+        # The recorder samples the current state before issuing the next physics command.
+        first=start+latency_frames+1
+        last=end if kind=='pause' else end+latency_frames+1
+        complete=(first<last<len(tags) and (kind=='pause' or dy is not None)
+                  and bool(np.isfinite(positions[first:last+1]).all()))
+        row=dict(phase=phase,kind=kind,first_frame=start,last_frame=end,complete_window=complete)
+        witnesses.append(row)
+        if not complete:
+            continue
+        row.update(first_measured_frame=first,last_measured_frame=last)
+        displacement=(positions[first:last+1]-positions[first])*1e6
+        if kind=='pause':
+            row['peak_tcp_excursion_um']=float(np.linalg.norm(displacement,axis=1).max())
+        else:
+            y=displacement[:,1]
+            peak=int(np.argmax(np.sign(dy)*y))
+            row.update(requested_dy_um=dy,outbound_dy_um=float(y[peak]),
+                       return_dy_um=float(y[-1]-y[peak]),residual_dy_um=float(y[-1]),
+                       peak_frame=first+peak)
+    return witnesses
+
+
+
 def recorded_events(directory, quality):
+    tags=[]
+    positions=[]
     def paired_frames():
         with (directory/'expert.jsonl').open() as expert, (directory/'frames.jsonl').open() as public:
             for a,b in zip(expert,public,strict=True):
@@ -91,5 +126,14 @@ def recorded_events(directory, quality):
                     raise ValueError('unpaired square behaviour record')
                 truth['reported_jaw_gap_mm']=2000*sensors['observation_state'][6]
                 truth['measured_jaw_gap_mm']=2000*sensors['measured_state'][6]
+                event=truth.get('operator_event') or {}
+                tags.append((truth['phase'],event.get('kind'),event.get('dy_um')))
+                pose=truth.get('tcp_pose_m')
+                positions.append(np.asarray(pose)[:3,3] if pose is not None else [np.nan]*3)
                 yield truth
-    return observed_events(paired_frames(),quality)
+    summary=observed_events(paired_frames(),quality)
+    session=json.loads((directory.parent/'session.json').read_text())
+    episode=next(e for e in session['episodes'] if e['directory']==directory.name)
+    latency=episode.get('errorInjection',{}).get('action_latency_frames',0)
+    summary['operator_motion']=operator_motion_witnesses(tags,positions,latency)
+    return summary

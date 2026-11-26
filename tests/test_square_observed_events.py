@@ -12,6 +12,27 @@ def row(i,phase,kind=None,**details):
 
 
 class ObservedEventsTests(unittest.TestCase):
+    def test_style_motion_measures_delayed_return_and_moving_pause(self):
+        from micromani_square_events import operator_motion_witnesses
+        tags=[('align','pause',None)]*6+[('lift','lateral_adjustment',-40.)]*5+[('lift',None,None)]*3
+        y_um=[0,3,4,4,6,8,8,8,8,-12,-29,-8,7,7]
+        points=np.zeros((len(tags),3));points[:,1]=np.array(y_um)*1e-6
+        pause,wiggle=operator_motion_witnesses(tags,points,1)
+        self.assertAlmostEqual(pause['peak_tcp_excursion_um'],4.)
+        self.assertAlmostEqual(wiggle['outbound_dy_um'],-37.)
+        self.assertAlmostEqual(wiggle['return_dy_um'],36.)
+        self.assertEqual(wiggle['peak_frame'],10)
+        self.assertAlmostEqual(wiggle['residual_dy_um'],-1.)
+
+    def test_truncated_adjustment_and_motionless_labels_have_no_false_return(self):
+        from micromani_square_events import operator_motion_witnesses
+        tags=[('lift','lateral_adjustment',40.)]*6
+        self.assertEqual(operator_motion_witnesses(tags,np.zeros((6,3)),2)[0]['complete_window'],False)
+        tags.extend([('lift',None,None)]*3)
+        event,=operator_motion_witnesses(tags,np.zeros((9,3)),2)
+        self.assertEqual((event['outbound_dy_um'],event['return_dy_um']),(0.,0.))
+
+
     def test_offset_and_preventive_withdrawal_do_not_count_as_contact_retry(self):
         frames=[row(0,'pick_approach','initial_pick_offset'),row(1,'close'),row(2,'lift'),
                 row(3,'probe','planned_entry_offset'),row(4,'probe','withdraw_and_recenter'),row(5,'insert')]

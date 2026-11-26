@@ -51,5 +51,12 @@
   "source_frame": 617,
   "source_trial": "outputs/collection/T3_contact15_30001",
   "kind": "square_contact_replay",
-  "accepted_demonstrations": 0
+  "accepted_demonstrations": 0,
+  "loaded_turn_by_pocket": {
+    "F2-3": {
+      "additional_close_um": 4.0,
+      "angular_deg_s": 0.25,
+      "tip_mm_s": 0.4
+    }
+  }
 }

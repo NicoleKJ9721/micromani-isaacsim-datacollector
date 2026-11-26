@@ -61,7 +61,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         from micromani_robot_calibration import tcp, TCP_OFFSETS
         from micromani_collect_isaac import get_dof_names, apply_control_action, get_control_state, read_force_torque
         from micromani_motion import drive_targets
-        from micromani_square_motion import SquareStroke, InsertionMonitor
+        from micromani_square_motion import SquareStroke, InsertionMonitor, SquareLoadedTurn
         from micromani_square_trajectory import audit, HELD_PHASES, relative_pose, grip_drift
         from micromani_clearance import PlatformClearance, stage_triangles
         from micromani_square_events import recorded_events
@@ -231,6 +231,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         peak_force_n = 0.
         insertion_monitor = None
         insertion_attempts = []
+        loaded_turn = SquareLoadedTurn.from_replay(fit,f'F{level}-{slot}')
         phase_history = []
         minimum_clearance_mm = None
         peak_block_drift_mm = 0.
@@ -437,7 +438,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                              block_reset=block_reset,lights=lighting,requested_pick_height_above_tray_mm=pick_height_mm,
                              seat_contact_model={'floor_rest_um':3.,'holder_rest_um':2.,'holder_contact_um':4.},
                              finger_contact_model={'paths':contact_paths,'rest_um':rest_um,'contact_um':contact_um,'grip_replay':str(grip_replay) if fit else None},initial_pickup=solution,operator_style=style if not sensor_frames else None,schedule=plan,
-                             data_origin='scripted_square_peg_simulation')
+                             data_origin='scripted_square_peg_simulation',loaded_turn=loaded_turn._asdict())
         scene_poses = SquareScenePoses(world.physics_sim_view.create_articulation_view(ARTICULATION_ROOT), stock_bodies)
         recording = SquareRecording(out/'raw',STAGE_PATH,contract,'I03 方轴插入方孔 / square peg insertion',
                                     error_config(),drive_error_seed,randomization,physics_hz=physics_hz,scene_poses=scene_poses)
@@ -583,7 +584,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                 dest[:6] += goal[:6] - measured[:6]
                 turn_deg = np.linalg.norm(np.degrees(goal[3:6]-measured[3:6]))
                 tip_distance_mm = np.linalg.norm(position(dest)-position(q))*1000
-                duration = 1.875 * max(turn_deg/.5,tip_distance_mm/.8)
+                duration = loaded_turn.duration(turn_deg,tip_distance_mm)
                 move(dest,max(2*ticks_per_frame,math.ceil(duration*physics_hz)),smooth=True)
                 move(q,physics_hz//6)
 
@@ -594,6 +595,11 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             def entry_target():
                 return square_entry_target(pose(peg), pose(block), width)
 
+            if loaded_turn.additional_close_um:
+                operator_event = {'kind':'loaded_jaw_preload','additional_close_um':loaded_turn.additional_close_um}
+                move(loaded_turn.jaw_target(q),round(.2*physics_hz),smooth=True)
+                move(q,round(.05*physics_hz))
+                operator_event = None
             orient_held_square()
             align_part(above_block(.006), 2.5)
             mark('approach_bore')

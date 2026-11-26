@@ -1,9 +1,33 @@
 """Cruise at the square-task speed limit with cosine velocity ramps at either end."""
 import math
+from typing import NamedTuple
 
 import numpy as np
 
 from micromani_motion import JointMotion
+
+
+class SquareLoadedTurn(NamedTuple):
+    additional_close_um: float = 0.
+    angular_deg_s: float = .5
+    tip_mm_s: float = .8
+
+    @classmethod
+    def from_replay(cls, replay, pocket):
+        fields = (replay or {}).get('loaded_turn_by_pocket', {}).get(pocket, {})
+        profile = cls(**fields)
+        if (not all(math.isfinite(v) for v in profile) or profile.additional_close_um < 0.
+                or min(profile.angular_deg_s,profile.tip_mm_s) <= 0.):
+            raise ValueError(f'invalid loaded-turn profile for {pocket}')
+        return profile
+
+    def jaw_target(self, command):
+        target = command.copy()
+        target[6] -= self.additional_close_um * 1e-6
+        return target
+
+    def duration(self, angle_deg, tip_distance_mm):
+        return 1.875 * max(angle_deg / self.angular_deg_s, tip_distance_mm / self.tip_mm_s)
 
 
 class SquareStroke:

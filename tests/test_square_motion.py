@@ -8,6 +8,21 @@ from micromani_motion import JointMotion
 
 
 class SquareStrokeTests(unittest.TestCase):
+    def test_loaded_turn_uses_only_the_profile_for_the_picked_square_pocket(self):
+        from micromani_square_motion import SquareLoadedTurn
+        import json
+        path=Path(__file__).resolve().parents[1]/'config/square_contact_replay_reference.json'
+        replay=json.loads(path.read_text())
+        q=np.zeros(14);q[6]=.001978
+        baseline=SquareLoadedTurn.from_replay(None,'F2-3')
+        selected=SquareLoadedTurn.from_replay(replay,'F2-3')
+        self.assertEqual(SquareLoadedTurn.from_replay(replay,'F3-1'),baseline)
+        self.assertEqual(SquareLoadedTurn.from_replay({},'F2-3'),baseline)
+        self.assertAlmostEqual(selected.jaw_target(q)[6],.001974)
+        self.assertAlmostEqual(q[6],.001978)
+        for angle,travel in ((1.,.1),(.1,1.6)):
+            self.assertEqual(selected.duration(angle,travel),2*baseline.duration(angle,travel))
+
     def test_slow_insertion_has_constant_cruise_and_stops_at_both_ends(self):
         delta=np.zeros(14);delta[2]=-.00316
         profile=SquareStroke(delta,.00316/.00018)

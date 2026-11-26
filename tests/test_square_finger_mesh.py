@@ -66,3 +66,20 @@ class SquareMeshTests(unittest.TestCase):
         self.assertEqual([call.args[1] for call in read.call_args_list],
                          ['/stock/Mesh']+[f'/micromanipulator/link_finger{i}_right/{kind}'
                                          for i in (1,2) for kind in ('visuals','collisions')])
+
+    def test_peg_crosses_tray_wall_while_neighbors_in_the_batch_remain_clear(self):
+        try:
+            from micromani_square_finger_mesh import SquareTrayMesh
+        except ModuleNotFoundError as exc:
+            if exc.name=='warp':
+                self.skipTest('requires the Isaac Warp installation')
+            raise
+        tray_origin=np.array([-.05,-.098,.197])
+        wall=tray_origin+np.array([[0.,-.002,-.002],[0.,.002,-.002],[0.,0.,.004]])
+        peg=np.array([[-.0005,0.,0.],[.0005,0.,0.],[.0005,0.,.001]])
+        guard=SquareTrayMesh(peg,wall)
+        poses=np.zeros((3,7))
+        poses[:,3]=1.
+        poses[:,:3]=tray_origin
+        poses[:,0]+=[-.000502,-.000498,.005]
+        self.assertEqual(guard.intersections(poses),[1])

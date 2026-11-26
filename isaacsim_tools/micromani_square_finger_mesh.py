@@ -6,24 +6,58 @@ from scipy.spatial.transform import Rotation
 from micromani_clearance import _intersections, stage_triangles
 
 
+def _mesh(vertices, device):
+    return wp.Mesh(points=wp.array(vertices, dtype=wp.vec3, device=device),
+                   indices=wp.array(np.arange(len(vertices)), dtype=wp.int32, device=device))
+
+
+def _surface(vertices, device):
+    lo, hi = vertices.min(axis=0), vertices.max(axis=0)
+    return _mesh(vertices, device), len(vertices)//3, (lo+hi)/2, (hi-lo)/2
+
+
+def _surface_hits(surface, obstacle, lo, hi, transforms, device):
+    model, faces, center, half = surface
+    rotation = transforms[:,:3,:3]
+    centers = rotation @ center + transforms[:,:3,3]
+    radii = np.abs(rotation) @ half
+    candidates = np.flatnonzero(np.all((centers-radii <= hi+1e-6) & (centers+radii >= lo-1e-6), axis=1))
+    if not len(candidates):
+        return []
+    matrices = wp.array(transforms[candidates], dtype=wp.mat44, device=device)
+    hits = wp.zeros(len(candidates), dtype=wp.int32, device=device)
+    wp.launch(_intersections, (len(candidates), faces), inputs=[model.id, obstacle.id, matrices, hits], device=device)
+    return candidates[np.flatnonzero(hits.numpy())].tolist()
+
+
+class SquareTrayMesh:
+    """Test the actual peg surface against the fixed tray CAD at each recorded physics pose."""
+    def __init__(self, peg, tray):
+        self.device = wp.get_preferred_device()
+        self.origin = (tray.min(0) + tray.max(0)) / 2
+        local = tray - self.origin
+        self.tray = _mesh(local, self.device)
+        self.lo, self.hi = local.min(0), local.max(0)
+        self.peg = _surface(peg, self.device)
+
+    def intersections(self, poses):
+        poses = np.asarray(poses)
+        transforms = np.broadcast_to(np.eye(4), (len(poses),4,4)).copy()
+        transforms[:,:3,:3] = Rotation.from_quat(poses[:,[4,5,6,3]]).as_matrix()
+        transforms[:,:3,3] = poses[:,:3] - self.origin
+        return _surface_hits(self.peg, self.tray, self.lo, self.hi, transforms, self.device)
+
+
 class SquareFingerMeshes:
     def __init__(self, peg, finger_surfaces):
         self.device = wp.get_preferred_device()
 
-        def mesh(vertices):
-            return wp.Mesh(points=wp.array(vertices, dtype=wp.vec3, device=self.device),
-                           indices=wp.array(np.arange(len(vertices)), dtype=wp.int32, device=self.device))
-
-        def surface(vertices):
-            lo,hi = vertices.min(axis=0),vertices.max(axis=0)
-            return mesh(vertices),len(vertices)//3,(lo+hi)/2,(hi-lo)/2
-
-        self.peg = mesh(peg)
+        self.peg = _mesh(peg, self.device)
         self.lo,self.hi = peg.min(axis=0),peg.max(axis=0)
         self.fingers = []
         for visual, collision in finger_surfaces:
-            first = surface(visual)
-            second = first if np.array_equal(visual, collision) else surface(collision)
+            first = _surface(visual, self.device)
+            second = first if np.array_equal(visual, collision) else _surface(collision, self.device)
             self.fingers.append((first, second))
 
     @classmethod
@@ -51,17 +85,8 @@ class SquareFingerMeshes:
                 if key == 'collision' and model is surfaces[0][0]:
                     results[label] = list(results[f'finger{finger_index}_visual'])
                     continue
-                rotation=relative[:,:3,:3]
-                centers=rotation@center+relative[:,:3,3]
-                radii=np.abs(rotation)@half
-                # Enlarge the inexpensive boxes before rejecting distant steps. The CAD test stays exact.
-                candidates=np.flatnonzero(np.all((centers-radii<=self.hi+1e-6)&(centers+radii>=self.lo-1e-6),axis=1))
-                results[label]=[]
-                if len(candidates):
-                    matrices=wp.array(relative[candidates],dtype=wp.mat44,device=self.device)
-                    hits=wp.zeros(len(candidates),dtype=wp.int32,device=self.device)
-                    wp.launch(_intersections,(len(candidates),faces),inputs=[model.id,self.peg.id,matrices,hits],device=self.device)
-                    results[label]=candidates[np.flatnonzero(hits.numpy())].tolist()
+                results[label] = _surface_hits((model, faces, center, half), self.peg, self.lo, self.hi,
+                                               relative, self.device)
         return results
 
 

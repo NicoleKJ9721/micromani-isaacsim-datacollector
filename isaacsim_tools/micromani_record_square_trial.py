@@ -61,7 +61,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         from micromani_square_trajectory import audit, HELD_PHASES, relative_pose, grip_drift
         from micromani_clearance import PlatformClearance, stage_triangles
         from micromani_square_events import recorded_events
-        from micromani_square_finger_mesh import SquareFingerMeshes, square_contact_pairs
+        from micromani_square_finger_mesh import SquareFingerMeshes, SquareTrayMesh, square_contact_pairs
         from micromani_square_bore_mesh import PLATE, SquareBoreMesh, support_height, configure_square_seat_contacts
         from micromani_grip_sensing import create_finger_sensors, read_grip_sensors
         from micromani_square_quality import TrayPartSpeeds, tray_body_view, held_square, square_contact_patch, pick_band_evidence, square_bore_clearance, axial_sweep_clearance, configure_square_finger_contacts, ready_to_unload, early_single_contact
@@ -139,6 +139,9 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         tray_top_m = float(stage_triangles(stage, PLATE)[:, 2].max())
         platform = PlatformClearance.from_stage(stage)
         grasp_meshes = SquareFingerMeshes.from_stage(stage, peg_path)
+        tray_mesh = SquareTrayMesh(stage_triangles(stage,peg_path+'/Mesh',peg_path),
+                                  stage_triangles(stage,'/World/OperationTable'))
+        tray_hits = []
         holder_finger_meshes = SquareFingerMeshes.from_stage(stage,'/World/TableParts/block_1')
         bore_mesh = SquareBoreMesh.from_stage(stage,peg_path,'/World/TableParts/block_1')
         seat_floor = support_height(stage)
@@ -150,7 +153,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         mesh_hits = {}
         holder_hits = {}
         def check_grasp_batch():
-            nonlocal mesh_steps, mesh_hits, holder_hits
+            nonlocal mesh_steps, mesh_hits, holder_hits, tray_hits
             if not pose_batch:
                 return
             first_step = round(world.current_time * physics_hz) - len(pose_batch) + 1
@@ -159,6 +162,10 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             mesh_steps += len(batch)
             mesh_hits = {k:[first_step+i for i in v] for k,v in hits['peg'].items() if v}
             holder_hits = {k:[first_step+i for i in v] for k,v in hits['holder'].items() if v}
+            tray_hits = [first_step+i for i in tray_mesh.intersections(batch[:,0])]
+            if tray_hits:
+                np.savez_compressed(out/'square_tray_contact_failure.npz', peg=batch[:,0],
+                                    first_physics_step=first_step,physics_hz=physics_hz)
             if mesh_hits:
                 np.savez_compressed(out/'square_contact_failure.npz',poses=batch[:,:3],
                                     first_physics_step=first_step,physics_hz=physics_hz)
@@ -168,6 +175,8 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             if mesh_hits or holder_hits:
                 source,fail = ('peg',mesh_hits) if mesh_hits else ('holder',holder_hits)
                 raise SquareTrialFailure(f'square {source} intersects finger meshes at physics step {min(min(v) for v in fail.values())}')
+            if tray_hits:
+                raise SquareTrialFailure(f'square peg intersects tray at physics step {tray_hits[0]}')
             pose_batch.clear()
         robot = Articulation(ARTICULATION_ROOT)
         robot.initialize()
@@ -361,6 +370,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                         raise SquareTrialFailure(f'left wrist force above pre-contact tare reached {force_n:.4f} N')
 
         def save_trial(result):
+            result['peg_tray_mesh'] = dict(physics_steps_checked=mesh_steps,intersection_steps=tray_hits)
             result['all_tray_part_speed'] = stock_speed.report()
             recording.truth.flush()
             result['observed_behaviour'] = recorded_events(recording.directory,result)
@@ -430,6 +440,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             result = {'trial_kind':'sensor_check','all_tray_part_speed':stock_speed.report(),'simulated_task_successes':0,'frames':recording.session.frame_count,
                       'seed':seed,'level':level,'slot':slot}
             check_grasp_batch()
+            result['peg_tray_mesh'] = dict(physics_steps_checked=mesh_steps,intersection_steps=tray_hits)
             result['finger_mesh_physics_steps'] = mesh_steps
             result['finger_mesh_intersections'] = mesh_hits
             result['holder_finger_intersections'] = holder_hits

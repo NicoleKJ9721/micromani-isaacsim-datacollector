@@ -47,6 +47,19 @@ class BoreMeshTest(unittest.TestCase):
         expected=2-(1.99/np.cos(angle)+4*np.tan(angle))
         self.assertAlmostEqual(self.model.clearance(pin,np.eye(4)),expected)
 
+    def test_stock_floor_uses_material_under_the_footprint_around_a_center_hole(self):
+        from micromani_square_bore_mesh import stock_floor_height
+        footprint = np.array([[0., 1.], [1., 0.], [0., -1.], [-1., 0.]]) * .002
+        support = np.array([[.0003, .0001, .1963], [.001, .0001, .1963],
+                            [.0003, .001, .1963]])
+        outside = np.array([[.0015, .0015, .196305], [.0025, .0015, .196305],
+                            [.0015, .0025, .196305]])
+        floor = stock_floor_height(np.array([outside, support, support - [0., 0., .001]]),
+                                   footprint, .19631)
+        self.assertAlmostEqual(floor, .1963)
+        with self.assertRaises(ValueError):
+            stock_floor_height(np.array([outside]), footprint, .19631)
+
     def test_floor_gap_uses_lowest_tilted_corner(self):
         peg = np.eye(4)
         peg[2,3] = .19704

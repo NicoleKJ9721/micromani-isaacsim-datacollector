@@ -75,6 +75,29 @@ def configure_square_seat_contacts(stage):
     holder.GetAttribute('physxCollision:contactOffset').Set(4.e-6)
 
 
+def stock_floor_height(plate_triangles, footprint, bottom_z):
+    """Highest flat upward tray face supporting positive area of the convex stock footprint."""
+    faces = np.asarray(plate_triangles).reshape(-1, 3, 3)
+    normals = np.cross(faces[:, 1] - faces[:, 0], faces[:, 2] - faces[:, 0])
+    xy = faces[:, :, :2]
+    candidates = ((normals[:, 2] > 0) & (np.ptp(faces[:, :, 2], axis=1) < 1e-9)
+                  & (faces[:, 0, 2] <= bottom_z + 1e-10)
+                  & (xy.min(axis=1) <= footprint.max(axis=0)).all(axis=1)
+                  & (xy.max(axis=1) >= footprint.min(axis=0)).all(axis=1))
+    edges = np.roll(footprint, -1, axis=0) - footprint
+    heights = []
+    for face in faces[candidates]:
+        triangle = face[:, :2]
+        sides = np.concatenate((edges, np.roll(triangle, -1, axis=0) - triangle))
+        axes = np.column_stack((-sides[:, 1], sides[:, 0]))
+        a, b = footprint @ axes.T, triangle @ axes.T
+        if np.all(np.minimum(a.max(0), b.max(0)) > np.maximum(a.min(0), b.min(0))):
+            heights.append(face[0, 2])
+    if not heights:
+        raise ValueError('no horizontal tray support beneath the square pin')
+    return float(max(heights))
+
+
 def support_height(stage):
     from micromani_clearance import stage_triangles
     triangles=stage_triangles(stage,PLATE).reshape(-1,3,3)

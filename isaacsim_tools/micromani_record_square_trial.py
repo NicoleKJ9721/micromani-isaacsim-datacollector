@@ -110,7 +110,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             joint = stage.GetPrimAtPath(f'/micromanipulator/joints/joint_finger{index}_left')
             UsdPhysics.DriveAPI.Get(joint, 'linear').GetMaxForceAttr().Set(drive_limit_n)
         from micromani_square_recording import SquareRecording, SquareScenePoses
-        from micromani_square_randomization import lights, reset_square, operator_style
+        from micromani_square_randomization import lights, reset_square, seat_square_stock, operator_style
         from micromani_sim_contract import SimContract
         from micromani_microscope import load_config as microscope_config, apply_to_stage
         from micromani_error_injection import load_config as error_config
@@ -123,6 +123,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                                microscope=microscope,wrist_lowpass=True)
         width = [3.95,3.98,3.99][level-1]
         peg_path = f'/World/TableParts/peg_L{level}_{slot}'
+        stage.GetPrimAtPath(peg_path).GetAttribute('physxRigidBody:sleepThreshold').Set(1e-8)
         world = World(stage_units_in_meters=1., physics_dt=1 / physics_hz, rendering_dt=1 / 30)
         sensors = create_finger_sensors(dt=1 / physics_hz)
         world.reset()
@@ -144,6 +145,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         block = body('/World/TableParts/block_1')
         original, _ = peg.get_world_poses()
         peg_reset = reset_square(peg, original[0], width, 4.2, rng)
+        peg_reset['support'] = seat_square_stock(stage, ctx.get_stage_id(), peg_path, peg)
         block_reset = reset_square(block, [.008,-.100,.19701], 6., 6.2, rng)
         finger = body('/micromanipulator/link_finger1_left')
         second_finger = body('/micromanipulator/link_finger2_left')

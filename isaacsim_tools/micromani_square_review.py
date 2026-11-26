@@ -1,6 +1,7 @@
 """Review all five synchronized camera streams at square-insertion events."""
 import argparse
 import json
+import random
 from pathlib import Path
 import tempfile
 
@@ -78,15 +79,51 @@ def review(raw,output):
             sheet.save(dest/name)
             report[label]={'frame':i,'phase':expert[i]['phase'],'simulation_time_s':t,'source_times':stamps,
                            'finger_loads_mN':loads,'source_images':{c:row['images'][c] for c in cameras},'sheet':name}
-        (dest/'keyframes.json').write_text(json.dumps({'source':str(raw.resolve()),'outcome':episode['outcome'],
-                                                       'frames':report},indent=2))
+        manifest=dict(source=str(raw.resolve()),outcome=episode['outcome'],frames=report,
+                      seed=episode.get('randomization',{}).get('seed'),
+                      accepted=episode.get('quality',{}).get('counted_as_accepted_demonstration',False))
+        (dest/'keyframes.json').write_text(json.dumps(manifest,indent=2))
         dest.rename(output)
     print(f'{len(selection)} synchronized review images in {output}')
+    return manifest
+
+
+def sample_batch(report):
+    trials=sorted((row for row in report['trials'] if row['accepted']),key=lambda row:row['seed'])
+    if len(trials)<3:
+        raise ValueError('batch review requires three accepted demonstrations')
+    return random.Random(f"T3-review-{report['batch']}").sample(trials,3)
+
+
+def review_batch(report_path,output):
+    report=json.loads(report_path.read_text())
+    selected=sample_batch(report)
+    if output.exists():
+        raise FileExistsError(output)
+    output.parent.mkdir(parents=True,exist_ok=True)
+    with tempfile.TemporaryDirectory(dir=output.parent) as tmp:
+        dest=Path(tmp)/'keyframes'
+        dest.mkdir()
+        index=[]
+        for row in selected:
+            seed=row['seed']
+            manifest=review(Path(row['trial'])/'raw',dest/str(seed))
+            if (manifest['seed']!=seed or manifest['outcome']!='success' or not manifest['accepted']
+                    or set(manifest['frames'])!={'start','closed','aligned','inserted','end'}):
+                raise ValueError(f'incomplete formal demonstration in batch review: {seed}')
+            index.append(dict(seed=seed,manifest=f'{seed}/keyframes.json'))
+        (dest/'selection.json').write_text(json.dumps(dict(batch=report['batch'],trials=index),indent=2))
+        dest.rename(output)
+
 
 
 if __name__=='__main__':
     parser=argparse.ArgumentParser(description=__doc__)
-    parser.add_argument('raw',type=Path)
+    parser.add_argument('source',type=Path)
+    parser.add_argument('--batch',action='store_true',help='draw three formal successes from a square batch report.json')
     parser.add_argument('output',type=Path)
     args=parser.parse_args()
-    review(args.raw,args.output)
+    if args.batch:
+        review_batch(args.source,args.output)
+    else:
+        review(args.source,args.output)

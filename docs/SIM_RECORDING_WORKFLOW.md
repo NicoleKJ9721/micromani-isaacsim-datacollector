@@ -226,4 +226,6 @@ python3 scripts/report_square_batch.py --out outputs/collection/T3/batch_01 "${t
   --out datasets/lerobot/sim_v4_T3_b01 --repo-id local/sim_v4_T3_b01
 ```
 
-抽查时运行 `.venv-lerobot/bin/python isaacsim_tools/micromani_square_review.py <单条试次的raw目录> <新的图片输出目录>`。它会按实际发生的阶段抽取五路同步图，可查看夹紧时指尖位置、接触前对准、插入完成和结束状态。批次结果和逐帧回读结果分别见 `report.json` 和导出目录中的 `micromani_validation.json`。
+批次报告生成后，运行 `.venv-lerobot/bin/python isaacsim_tools/micromani_square_review.py --batch outputs/collection/T3/batch_01/report.json outputs/collection/T3/batch_01/keyframes`。程序按批号从正式成功示范中随机抽取三条，每条保存五张同步关键帧拼图。抽中的示范编号和各图对应的帧号分别见 `selection.json` 和每条示范的 `keyframes.json`。
+
+单独核查一次试采时，运行 `.venv-lerobot/bin/python isaacsim_tools/micromani_square_review.py <单条试次的raw目录> <新的图片输出目录>`。它会按实际发生的阶段抽取五路同步图，可查看夹紧时指尖位置、接触前对准、插入完成和结束状态。批次结果和逐帧回读结果分别见 `report.json` 和导出目录中的 `micromani_validation.json`。

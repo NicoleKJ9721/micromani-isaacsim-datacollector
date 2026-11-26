@@ -28,6 +28,54 @@ class ReviewFrameTests(unittest.TestCase):
         self.assertEqual(select_frames(['close','lift','lift']),
                          {'start':0,'closed':0,'last recorded lift':2})
 
+    def test_batch_review_draws_three_formal_demonstrations_independent_of_listing_order(self):
+        from micromani_square_review import sample_batch
+        trials=[dict(seed=i,accepted=True,trial=str(i)) for i in range(25)]
+        trials.append(dict(seed=99,accepted=False,trial='failed'))
+        batch={'batch':1,'trials':trials}
+        chosen=sample_batch(batch)
+        self.assertEqual(len({x['seed'] for x in chosen}),3)
+        self.assertTrue(all(x['accepted'] for x in chosen))
+        self.assertEqual(chosen,sample_batch(dict(batch,trials=trials[::-1])))
+
+    def test_batch_review_cannot_claim_three_examples_from_two_accepted_trials(self):
+        from micromani_square_review import sample_batch
+        rows=[dict(seed=i,accepted=i<2,trial=str(i)) for i in range(4)]
+        with self.assertRaisesRegex(ValueError,'three accepted'):
+            sample_batch(dict(batch=1,trials=rows))
+
+    def test_batch_renders_fifteen_sheets_and_does_not_publish_an_incomplete_review(self):
+        from micromani_square_review import review_batch
+        with tempfile.TemporaryDirectory() as tmp:
+            base=Path(tmp); trials=[]
+            for seed in range(3):
+                trial=base/str(seed);raw=trial/'raw';ep=raw/'episode_000000'
+                ep.mkdir(parents=True)
+                meta=dict(status='saved',frames=7,directory=ep.name,outcome='success',
+                          randomization={'seed':seed},quality={'counted_as_accepted_demonstration':True})
+                (raw/'session.json').write_text(json.dumps({'episodes':[meta]}))
+                Image.new('RGB',(16,12),(seed,40,82)).save(ep/'frame.png')
+                cams=('global','left_wrist','right_wrist','microscope','microscope_roi')
+                with (ep/'frames.jsonl').open('w') as public,(ep/'expert.jsonl').open('w') as expert:
+                    for i,phase in enumerate(['free_approach','close','lift','align','insert','release','return_home']):
+                        stamp=i/30
+                        public.write(json.dumps(dict(frame_index=i,simulation_time=stamp,timestamp=stamp,
+                            source_times=dict.fromkeys((*cams,'state','force'),stamp),
+                            finger_contact_n=[0.]*4,images=dict.fromkeys(cams,'frame.png')))+'\n')
+                        expert.write(json.dumps(dict(frame_index=i,phase=phase,sim_time_s=stamp))+'\n')
+                trials.append(dict(seed=seed,trial=str(trial),accepted=True))
+            report=base/'report.json'
+            report.write_text(json.dumps(dict(batch=3,trials=trials)))
+            out=base/'keyframes'; review_batch(report,out)
+            self.assertEqual(len(list(out.glob('*/*.png'))),15)
+            index=json.loads((out/'selection.json').read_text())
+            self.assertEqual({r['seed'] for r in index['trials']},{0,1,2})
+            meta['outcome']='failure'
+            (raw/'session.json').write_text(json.dumps({'episodes':[meta]}))
+            with self.assertRaisesRegex(ValueError,'incomplete formal'):
+                review_batch(report,base/'invalid')
+            self.assertFalse((base/'invalid').exists())
+
     def test_all_five_camera_streams_are_reviewed_and_synchronized(self):
         with tempfile.TemporaryDirectory() as temp:
             raw=Path(temp)

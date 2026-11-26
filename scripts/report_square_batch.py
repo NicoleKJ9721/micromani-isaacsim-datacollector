@@ -44,6 +44,8 @@ def read_attempt(directory):
     return dict(trial=str(root), seed=plan['seed'], batch=plan['batch'], level=plan['tier'],
                 pocket=plan['pocket'], frames=episode['frames'], duration_s=episode['frames']/session['fps'],
                 accepted=accepted, passed=passed, reasons=quality['fail_reasons'],
+                formal=accepted or quality.get('trial_kind')=='formal_collection',
+                contact_untrusted=quality.get('contact_untrusted',False),
                 scheduled={event:plan[key] for event,key in EVENTS.items()},
                 observed=quality.get('observed_behaviour'), errors=episode['errorInjection'], lights=rnd['lights'])
 
@@ -55,6 +57,28 @@ def failure_cause(reason):
     if drift:
         return 'grip_drift_during_' + drift[1]
     return reason
+
+
+def batch_quality(rows):
+    formal=[row for row in rows if row.get('formal',row['accepted'])]
+    seeds=len({row['seed'] for row in formal})
+    attempts=len(formal)
+    successful=sum(row['accepted'] for row in formal)
+    failures=[row for row in formal if not row['passed']]
+    causes=Counter(c for row in failures for c in {failure_cause(v) for v in row['reasons']})
+    flagged=sum(bool(row.get('contact_untrusted')) for row in formal)
+    reasons=[]
+    status='incomplete'
+    if seeds>=25:
+        if 5*successful<4*attempts:
+            reasons.append('success_rate')
+        if failures and 2*max(causes.values(),default=0)>=len(failures):
+            reasons.append('dominant_failure')
+        if 10*flagged>attempts:
+            reasons.append('contact_untrusted')
+        status='stop_for_review' if reasons else 'ready_for_visual_review'
+    return dict(status=status,scheduled_seeds=seeds,attempts=attempts,successful=successful,
+                failures=len(failures),failure_causes=dict(causes),contact_untrusted=flagged,stop_reasons=reasons)
 
 
 def summarize(rows):
@@ -88,7 +112,7 @@ def summarize(rows):
                 failure_causes=dict(causes), observed=observed,
                 scheduled={event:sum(r['scheduled'][event] for r in rows) for event in EVENTS},
                 error_ranges={k:dict(min=min(v),max=max(v),samples=len(v)) for k,v in errors.items()},
-                trials=rows)
+                trials=rows,batch_quality=batch_quality(rows))
 
 
 def markdown(report):
@@ -96,8 +120,16 @@ def markdown(report):
     lines = [f"# 方轴插装批次 {report['batch']} 试次统计", '',
              f"共 {n} 次已保存试验，涉及 {report['unique_seeds']} 个种子、{report['frames']} 帧。"
              f"通过 {report['passed_trials']}/{n} 次，失败 {report['failures']}/{n} 次，正式计数 {report['accepted']} 条。"
-             f"平均录制时长 {report['mean_duration_s']:.2f} s。", '',
-             '| 档位 | 试次 | 正式计数 |','|---|---:|---:|']
+             f"平均录制时长 {report['mean_duration_s']:.2f} s。", '']
+    check=report['batch_quality']
+    if check['attempts']:
+        labels={'success_rate':'正式成功率低于 80%','dominant_failure':'同一原因涉及至少半数失败试次',
+                'contact_untrusted':'标记接触不可信的试次超过 10%'}
+        state={'incomplete':'批次未录齐','stop_for_review':'暂停并检查','ready_for_visual_review':'等待关键帧人工抽查'}[check['status']]
+        detail='，'.join(labels[key] for key in check['stop_reasons'])
+        lines.extend([f"正式采集涉及 {check['scheduled_seeds']}/25 个种子，成功 {check['successful']}/{check['attempts']} 次，"
+                    f"标记接触不可信 {check['contact_untrusted']}/{check['attempts']} 次。{state}。"+(detail+'。' if detail else ''),''])
+    lines.extend(['| 档位 | 试次 | 正式计数 |','|---|---:|---:|'])
     for tier,count in sorted(report['tiers_attempted'].items()):
         lines.append(f"| L{tier} | {count} | {report['tiers_accepted'].get(tier,0)} |")
     lines.extend(['','| 失败原因 | 涉及失败试次 |','|---|---:|'])
@@ -123,3 +155,5 @@ if __name__ == '__main__':
     args.out.mkdir(parents=True,exist_ok=False)
     (args.out/'report.json').write_text(json.dumps(report,indent=2,ensure_ascii=False,allow_nan=False)+'\n')
     (args.out/'report.md').write_text(markdown(report))
+    if report['batch_quality']['status']=='stop_for_review':
+        raise SystemExit('Batch stopped for review. See '+str(args.out/'report.md'))

@@ -96,3 +96,34 @@ class TestSquareBatchReport(unittest.TestCase):
                 read_attempt(root)
             engine.write_text(json.dumps(dict(physics_log_clean=True,child_exit_code=0)))
             self.assertTrue(read_attempt(root)['accepted'])
+
+    def test_quality_review_uses_completed_formal_batch_and_preserves_denominators(self):
+        rows=[]
+        for i in range(25):
+            item=dict(trial(str(i),seed=30000+i,passed=i<20),formal=True,contact_untrusted=i<2,accepted=i<20)
+            item['reasons']=[] if item['passed'] else ['cause_'+str(i)]
+            rows.append(item)
+        pilot=dict(trial('pilot',seed=30000),formal=False,contact_untrusted=True)
+        pending=summarize(rows[:24]+[pilot])['batch_quality']
+        self.assertEqual(pending['status'],'incomplete')
+        result=summarize(rows+[pilot])['batch_quality']
+        self.assertEqual(result['status'],'ready_for_visual_review')
+        self.assertEqual((result['successful'],result['attempts'],result['contact_untrusted']),(20,25,2))
+        rows[19].update(passed=False,accepted=False,reasons=['cause_20'])
+        for row in rows[21:23]:row['reasons']=['cause_20']
+        rows[2]['contact_untrusted']=True
+        result=summarize(rows+[pilot])['batch_quality']
+        self.assertEqual(result['status'],'stop_for_review')
+        self.assertEqual(set(result['stop_reasons']),{'success_rate','dominant_failure','contact_untrusted'})
+        self.assertEqual(result['failure_causes']['cause_20'],4)
+
+    def test_dominant_failure_at_exactly_half_and_untrusted_at_exactly_ten_percent(self):
+        rows=[]
+        for i in range(30):
+            item=dict(trial(str(i),seed=30000+i%25,passed=i<24),formal=True,accepted=i<24,
+                      contact_untrusted=i<3)
+            item['reasons']=[] if item['passed'] else [('slip' if i<27 else str(i))]
+            rows.append(item)
+        result=summarize(rows)['batch_quality']
+        self.assertEqual((result['scheduled_seeds'],result['attempts']),(25,30))
+        self.assertEqual(result['stop_reasons'],['dominant_failure'])

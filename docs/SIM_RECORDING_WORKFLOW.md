@@ -221,10 +221,12 @@ for quality in "$batch"/*/attempt_*/trial/quality.json; do
   trials+=("${quality%/quality.json}")
   raw+=("${quality%/quality.json}/raw")
 done
-python3 scripts/report_square_batch.py --out outputs/collection/T3/batch_01 "${trials[@]}"
+python3 scripts/report_square_batch.py --out outputs/collection/T3/batch_01 "${trials[@]}" &&
 .venv-lerobot/bin/python isaacsim_tools/micromani_export_session.py "${raw[@]}" \
   --out datasets/lerobot/sim_v4_T3_b01 --repo-id local/sim_v4_T3_b01
 ```
+
+正式批次录齐 25 个种子后，报告按已保存的正式尝试计算成功率、失败原因占比和接触不可信比例。触发采集说明第 10.3 节停止条件时，汇总命令会先写出报告，再以非零状态退出。
 
 批次报告生成后，运行 `.venv-lerobot/bin/python isaacsim_tools/micromani_square_review.py --batch outputs/collection/T3/batch_01/report.json outputs/collection/T3/batch_01/keyframes`。程序按批号从正式成功示范中随机抽取三条，每条保存五张同步关键帧拼图。抽中的示范编号和各图对应的帧号分别见 `selection.json` 和每条示范的 `keyframes.json`。
 

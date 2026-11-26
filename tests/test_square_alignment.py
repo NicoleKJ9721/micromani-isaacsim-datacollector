@@ -43,6 +43,32 @@ class SquareAlignmentTests(unittest.TestCase):
         peg[:3,:3]=rxyz(1.85,0,0)
         self.assertLess(axial_sweep_clearance(peg,block,3.95),0)
 
+    def test_centers_the_swept_section_of_a_tilted_peg_in_a_rotated_bore(self):
+        from micromani_square_quality import square_entry_target
+        block=np.eye(4)
+        block[:3,:3]=rxyz(1.,-2.,37.)
+        block[:3,3]=[.008,-.1,.197]
+        peg=block.copy()
+        peg[:3,:3]=block[:3,:3]@rxyz(0.,.22,0.)
+        peg[:3,3]=block[:3,3]+block[:3,2]*.007
+        target,margin=square_entry_target(peg,block,3.98)
+        centered=peg.copy()
+        centered[:3,3]=block[:3,3]+block[:3,2]*.0032
+        self.assertLess(axial_sweep_clearance(centered,block,3.98,seat_gap_mm=0.),0.)
+        self.assertGreater(margin,.004)
+        centered[:3,3]=target
+        self.assertAlmostEqual(axial_sweep_clearance(centered,block,3.98,seat_gap_mm=0.),margin,places=10)
+        self.assertAlmostEqual((target-block[:3,3])@block[:3,2],.0032,places=10)
+        self.assertLess((target-block[:3,3])@block[:3,0],0.)
+
+    def test_centering_cannot_fit_a_square_turned_across_the_rim(self):
+        from micromani_square_quality import square_entry_target
+        block=np.eye(4);peg=np.eye(4)
+        peg[:3,:3]=rxyz(0.,0.,3.)
+        target,margin=square_entry_target(peg,block,3.98)
+        np.testing.assert_allclose(target,[0.,0.,.0032],atol=1.e-12)
+        self.assertLess(margin,0.)
+
 class SquareTransitHeightTests(unittest.TestCase):
     def test_transit_uses_live_neighbour_and_excludes_held_stock(self):
         from micromani_square_reach import square_transit_height

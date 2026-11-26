@@ -91,7 +91,7 @@ def square_bore_clearance(peg_pose, block_pose, width_mm):
     return _clipped_clearance(rotation, offset, width_mm, 0., 3.)
 
 
-def _clipped_clearance(rotation, offset, width_mm, low_z, high_z):
+def _clipped_xy(rotation, offset, width_mm, low_z, high_z):
     half = width_mm / 2
     local = np.array(list(itertools.product((-half, half), (-half, half), (0., 5.))))
     vertices = local @ rotation.T + offset
@@ -105,7 +105,22 @@ def _clipped_clearance(rotation, offset, width_mm, low_z, high_z):
             for boundary in (low_z, high_z):
                 if min(vertex[2], vertices[other, 2]) < boundary < max(vertex[2], vertices[other, 2]):
                     overlap.append(vertex + edge * ((boundary - vertex[2]) / edge[2]))
-    return float(2 - np.abs(np.asarray(overlap)[:, :2]).max()) if overlap else None
+    return np.asarray(overlap).reshape(-1,3)[:,:2]
+
+
+def _clipped_clearance(rotation, offset, width_mm, low_z, high_z):
+    xy = _clipped_xy(rotation, offset, width_mm, low_z, high_z)
+    return float(2 - np.abs(xy).max()) if xy.size else None
+
+
+def square_entry_target(peg_pose, block_pose, width_mm):
+    """Centre the swept peg section between the four walls, from a 3.2 mm approach to the seat."""
+    rotation = block_pose[:3,:3].T @ peg_pose[:3,:3]
+    xy = _clipped_xy(rotation, np.zeros(3), width_mm, -3.2, 3.)
+    lo, hi = xy.min(axis=0), xy.max(axis=0)
+    midpoint = (lo + hi) / 2
+    target = block_pose[:3,3] + block_pose[:3,:3] @ (np.r_[-midpoint, 3.2] * .001)
+    return target, float(2 - ((hi - lo) / 2).max())
 
 
 def axial_sweep_clearance(peg_pose, block_pose, width_mm, seat_gap_mm=.04):

@@ -66,7 +66,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         from micromani_square_finger_mesh import SquareFingerMeshes, SquareTrayMesh, square_contact_pairs
         from micromani_square_bore_mesh import PLATE, SquareBoreMesh, support_height, configure_square_seat_contacts
         from micromani_grip_sensing import create_finger_sensors, read_grip_sensors
-        from micromani_square_quality import TrayPartSpeeds, tray_body_view, held_square, square_contact_patch, pick_band_evidence, square_bore_clearance, axial_sweep_clearance, configure_square_finger_contacts, ready_to_unload, early_single_contact
+        from micromani_square_quality import TrayPartSpeeds, tray_body_view, held_square, square_contact_patch, pick_band_evidence, square_bore_clearance, axial_sweep_clearance, square_entry_target, configure_square_finger_contacts, ready_to_unload, early_single_contact
         from micromani_record_session import synchronize_cameras
 
         for setting in ('/exts/isaacsim.core.throttling/enable_async', '/app/asyncRendering',
@@ -582,25 +582,31 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                 current = pose(block)
                 return current[:3,3] + current[:3,2]*height_m
 
+            def entry_target():
+                return square_entry_target(pose(peg), pose(block), width)
+
             orient_held_square()
             align_part(above_block(.006), 2.5)
             mark('approach_bore')
-            align_part(above_block(.0032), .8)
+            align_part(entry_target()[0], .8)
             mark('align')
             approach_checks = []
             def check_entry():
                 nonlocal operator_event
                 for correction in range(3):
                     move(q,round(.2*physics_hz))
-                    margin = axial_sweep_clearance(pose(peg),pose(block),width)
+                    margin = axial_sweep_clearance(pose(peg),pose(block),width,seat_gap_mm=0.)
                     approach_checks.append({'sim_time_s':float(world.current_time),'predicted_wall_gap_mm':margin})
                     if margin is not None and margin > 0.:
                         return
                     if correction == 2:
                         raise SquareTrialFailure(f'square bore approach has no clear axial stroke: {margin} mm')
                     operator_event = {'kind':'precontact_correction','attempt':correction+1}
-                    orient_held_square()
-                    align_part(above_block(.0032),.25)
+                    target_xyz, best_gap = entry_target()
+                    if best_gap <= 0.:
+                        orient_held_square()
+                        target_xyz, _ = entry_target()
+                    align_part(target_xyz,.25)
                     operator_event = None
 
             check_entry()
@@ -623,7 +629,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                 align_part(above_block(.003003+corner_depth)+lateral,.15,check_bore=True)
                 move(q,physics_hz,check_bore=True)
                 probe_load = float(np.linalg.norm(np.asarray(read_force_torque(robot,indices,'HKVL-36A')[1][:3])-force_tare))
-                predicted = axial_sweep_clearance(pose(peg),pose(block),width)
+                predicted = axial_sweep_clearance(pose(peg),pose(block),width,seat_gap_mm=0.)
                 if predicted is not None and predicted < 0:
                     insertion_attempts.append(dict(kind='precontact_correction',requested_dx_mm=dx_mm,
                                                    predicted_wall_gap_mm=predicted,measured_wrist_change_N=probe_load))
@@ -631,7 +637,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                 part,seat = pose(peg),pose(block)
                 backoff = .0003 if plan.get('retry_insert') else .0001
                 align_part(part[:3,3]+seat[:3,2]*backoff,.18,check_bore=True)
-                align_part(above_block(.0032),.20,check_bore=True)
+                align_part(entry_target()[0],.20,check_bore=True)
                 operator_event = None
                 mark('align')
                 check_entry()
@@ -666,7 +672,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                     # Withdraw axially until the bottom clears the entrance before moving laterally.
                     lift = max(.0003,.0032-height)
                     align_part(part[:3,3]+seat[:3,2]*lift,.18,check_bore=True)
-                    align_part(above_block(.0032),.20,check_bore=True)
+                    align_part(entry_target()[0],.20,check_bore=True)
                     operator_event = None
                     mark('align')
                     check_entry()

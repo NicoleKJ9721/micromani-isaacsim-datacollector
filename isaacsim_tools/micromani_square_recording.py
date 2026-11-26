@@ -2,6 +2,7 @@
 import hashlib
 import io
 import json
+from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 import numpy as np
 from PIL import Image
@@ -10,6 +11,12 @@ from micromani_episode import EpisodeSession
 from micromani_error_injection import DelayLine, ErrorInjector
 from micromani_record_session import synchronize_cameras
 from micromani_wrist_filter import WristLowpass
+
+
+def encode_camera_png(rgb):
+    output = io.BytesIO()
+    Image.fromarray(rgb).save(output, format='PNG', compress_level=1)
+    return output.getvalue()
 
 
 class SquareScenePoses:
@@ -63,15 +70,15 @@ class SquareRecording:
 
     def append(self, world, cameras, measured, next_action, readings, privileged):
         samples = synchronize_cameras(world, cameras, shapes=self.contract.camera_shapes)
-        images = {}
         times = dict(state=float(world.current_time),force=float(world.current_time))
-        for name, (rgb, stamp) in samples.items():
-            if not rgb.any():
-                raise ValueError(f'black frame from {name} at simulation time {stamp:.6f} s')
-            output = io.BytesIO()
-            Image.fromarray(rgb).save(output,format='PNG',compress_level=1)
-            images[name] = output.getvalue()
-            times[name] = stamp
+        with ThreadPoolExecutor(max_workers=3) as encoders:
+            pending = {}
+            for name, (rgb, stamp) in samples.items():
+                if not rgb.any():
+                    raise ValueError(f'black frame from {name} at simulation time {stamp:.6f} s')
+                times[name] = stamp
+                pending[name] = encoders.submit(encode_camera_png, rgb)
+            images = {name: encoded.result() for name, encoded in pending.items()}
         if self.scene_poses is not None:
             privileged = dict(privileged, scene_poses=self.scene_poses.read())
         state = list(self.applied)

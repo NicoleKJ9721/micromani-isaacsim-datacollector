@@ -19,6 +19,50 @@ from test_sim_recording import config
 
 
 class SquareRecordingTests(unittest.TestCase):
+    def test_parallel_camera_encoding_preserves_bytes_and_commits_only_complete_frames(self):
+        import io
+        import threading
+        from PIL import Image
+
+        with tempfile.TemporaryDirectory() as temp:
+            contract = SimContract(config(), microscope=microscope(), wrist_lowpass=True)
+            job = SquareRecording(Path(temp)/'raw', Path(__file__), contract, 'square', errors(), 30001, {})
+            home = list(DEFAULT_HOME_ACTION)
+            job.applied = home
+            job.wrist.update([0.]*12, 1/960)
+            samples = {}
+            expected = {}
+            for i, name in enumerate(contract.camera_keys, start=1):
+                pixels = np.full(contract.camera_shapes[name], i, dtype=np.uint8)
+                samples[name] = (pixels, 1.)
+                stream = io.BytesIO()
+                Image.fromarray(pixels).save(stream, format='PNG', compress_level=1)
+                expected[name] = stream.getvalue()
+
+            pair = threading.Barrier(2, timeout=5)
+            original = Image.Image.save
+            def simultaneous_save(image, *args, **kwargs):
+                if image.getpixel((0, 0))[0] in (1, 2):
+                    pair.wait()
+                return original(image, *args, **kwargs)
+
+            with patch('micromani_square_recording.synchronize_cameras', return_value=samples):
+                try:
+                    with patch.object(Image.Image, 'save', side_effect=OSError('encoder error')):
+                        with self.assertRaisesRegex(OSError, 'encoder error'):
+                            job.append(SimpleNamespace(current_time=1.), {}, home, home, [0.]*4, {})
+                    self.assertEqual(job.session.frame_count, 0)
+                    self.assertFalse(any(job.directory.rglob('*.png')))
+                    with patch.object(Image.Image, 'save', simultaneous_save):
+                        job.append(SimpleNamespace(current_time=1.), {}, home, home, [0.]*4, {})
+                    row = json.loads((job.directory/'frames.jsonl').read_text())
+                    self.assertEqual(row['frame_index'], 0)
+                    self.assertEqual(row['source_times'], dict.fromkeys(['state', 'force', *samples], 1.))
+                    for name, path in row['images'].items():
+                        self.assertEqual((job.directory/path).read_bytes(), expected[name])
+                finally:
+                    job.interrupt('end of test')
+
     def test_pre_record_physics_includes_a_transient_between_camera_frames(self):
         from micromani_record_square_trial import advance_square_physics
         from unittest.mock import Mock

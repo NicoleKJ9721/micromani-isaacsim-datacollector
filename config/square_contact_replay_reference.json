@@ -1,0 +1,55 @@
+{
+  "measured_run_seconds": 812.7211150580551,
+  "idle_threshold": 0.0,
+  "sleeping_allowed_background": [],
+  "passed": true,
+  "failure": null,
+  "phase": "lifted",
+  "states": {
+    "settle": {
+      "bilateral": false,
+      "exposed_mm": null,
+      "axis_error_deg": 0.0002395500806899799,
+      "passed": false,
+      "finger_force_N": [
+        0,
+        0
+      ],
+      "z_mm": 196.2999850511551
+    },
+    "closed": {
+      "bilateral": true,
+      "exposed_mm": 4.196315344490574,
+      "axis_error_deg": 0.0017107142039076745,
+      "passed": true,
+      "finger_force_N": [
+        0.0320703575278003,
+        0.034026308421744034
+      ],
+      "z_mm": 196.30004465579987
+    },
+    "lifted": {
+      "bilateral": true,
+      "exposed_mm": 4.27133585781237,
+      "axis_error_deg": 0.038903516372842936,
+      "passed": true,
+      "finger_force_N": [
+        0.032318037265213206,
+        0.032461581190545985
+      ],
+      "z_mm": 199.2206573486328
+    }
+  },
+  "hz": 1920,
+  "drive_cap_N": 0.05,
+  "rest_um": 5.0,
+  "overtravel_um": 12.0,
+  "peg_collision": "stage",
+  "terminal_jaw_speed_cap_mm_s": 0.12,
+  "checked_steps": 17398,
+  "mesh_hits": {},
+  "source_frame": 617,
+  "source_trial": "outputs/collection/T3_contact15_30001",
+  "kind": "square_contact_replay",
+  "accepted_demonstrations": 0
+}

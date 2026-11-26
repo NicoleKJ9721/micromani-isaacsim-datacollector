@@ -182,3 +182,48 @@ CAD 回归检查要求左右臂所有链接的世界 AABB 距离至少 5 mm，�
 启动盘面扰动后，`reset` 命令仍负责双臂回零。回到 home 且结束当前录制段后，可输入 `reset tray` 重新摆料。每次显式盘面复位将种子递增 1；连续输入 `start` 不会搬动零件。最近一次盘面复位的种子和逐件 (dx mm, dy mm, yaw °) 保存在各段 `errorInjection.last_tray_reset`。每侧预留托盘和零件合计 12 μm 的接触偏移，以及 30 μm 的落座漂移余量（原始物料台 1 秒静置试验最大横向漂移 28.43 μm）。启动预热后以及显式复位静置 1 秒后检查各件的槽位、落座高度和倾角；发现失位时，将该件恢复到名义槽中心并重新静置 1 秒；复检仍有异常即拒绝开始该段。原抽样偏差和首次检查值写入 `centered_after_settling`，实际入段偏差记为零。报告保留检查计数及失位件路径。这些量记录摆料来源，不参与观测。
 
 新录制的 v4 会话在每个物理步对两腕共 12 通道的量程限制及量化后读数施加 10 Hz 一阶低通，然后在相机时刻采样。首个物理读数初始化滤波状态，开始新段时信号连续。API 中 `wrench` 与录制器采用同一滤波结果，`raw_wrench` 保留关节反力。数据契约的 `forceModel.lowpass` 记录了该方法；续录历史会话沿用其原契约。截止频率依据交接说明，实机阶次及延迟仍需测量。
+
+## 脚本专家批量采集
+
+方轴槽内插装（T3）在 kj-ubuntu 的项目根目录运行。脚本从现场景获取方轴和方孔块的真实位姿，驱动关节完成取料、搬运、对孔和插入。显微整幅相机保持 60° 仰角、105° 方位，观察 KZ 装配座。五路图像以 30 Hz 同步录制。真实位姿和阶段标签写入每条原始记录的 `expert.jsonl`，训练观测包含相机、关节状态和力觉。
+
+### 单条试采与续采
+
+在 Bash 中执行以下命令。计划文件给出了每个种子的凹槽、档位和重试安排。接触回放文件记录了 F2-3 夹取标定时使用的 1,920 Hz 物理步频、单指驱动力上限和指尖接触参数。不同档位仍需分别验证整条插装轨迹。
+
+```bash
+cd ~/Projects/MicroManiURDF
+square_args=(--schedule config/square_collection_schedule.json
+             --grip-replay config/square_contact_replay_reference.json)
+python3 scripts/record_square_pilots.py "${square_args[@]}" \
+  --session outputs/collection/T3_fixed_tier_pilots --level 1 --seed 30000 --count 1 --resume
+```
+
+每次尝试保存在 `<session>/<seed>/attempt_XXXX/`。`trial/pickup.json` 记录夹取和提升结果，`trial/quality.json` 记录整条轨迹的检查结果，`engine.physics.json` 记录物理引擎退出状态。一次夹取通过后，仍须完成插入、松爪和回位。失败时查看 `fail_reasons` 及对应帧，修复后重跑原命令。`--resume` 保留失败现场，在新的尝试目录重试同一种子，跳过已验证通过的同类试次。
+
+### 正式采集与批次导出
+
+三档试采通过后，每批安排 25 个种子。首批从 30000 开始，后续各批的起始种子依次增加 25。`--formal` 将完整通过的轨迹标为 `success`。物理失败保留为 `failure`，同一种子的试采成功记录也需要按正式模式重新录制。T4 方轴拔出的 200 个种子已排程，目前还在核对 KZ 处双手同时操作的间距。
+
+```bash
+batch=datasets/raw/sim_T3_b01
+python3 scripts/record_square_pilots.py "${square_args[@]}" \
+  --session "$batch" --seed 30000 --count 25 --formal --resume
+```
+
+本批录制结束后，在同一 Bash 会话汇总已保存的试次。核对报告中的正式成功数、失败原因及各档位数。视频导出会重新加载数据，逐帧比对数值观测和动作，并解码五路图像。原始帧与传感器的对应关系保存在每条试次的 `raw/episode_000000/frames.jsonl` 中。
+
+```bash
+trials=()
+raw=()
+for quality in "$batch"/*/attempt_*/trial/quality.json; do
+  [[ -f "$quality" ]] || continue
+  trials+=("${quality%/quality.json}")
+  raw+=("${quality%/quality.json}/raw")
+done
+python3 scripts/report_square_batch.py --out outputs/collection/T3/batch_01 "${trials[@]}"
+.venv-lerobot/bin/python isaacsim_tools/micromani_export_session.py "${raw[@]}" \
+  --out datasets/lerobot/sim_v4_T3_b01 --repo-id local/sim_v4_T3_b01
+```
+
+抽查时运行 `.venv-lerobot/bin/python isaacsim_tools/micromani_square_review.py <单条试次的raw目录> <新的图片输出目录>`。它会按实际发生的阶段抽取五路同步图，可查看夹紧时指尖位置、接触前对准、插入完成和结束状态。批次结果和逐帧回读结果分别见 `report.json` 和导出目录中的 `micromani_validation.json`。

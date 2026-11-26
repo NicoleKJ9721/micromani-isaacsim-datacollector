@@ -57,16 +57,24 @@ def pickup(base, site, yaw_deg, side, allow_offset):
 
 
 def plan_square_pickup(base, site, stock_yaw_deg):
-    """Keep the stock fixed and try progressively smaller wrist yaw near the rail end."""
-    for fraction in (1., .75, .5, .25, 0.):
-        yaw = stock_yaw_deg * fraction
-        if abs(yaw - stock_yaw_deg) > 1.:
+    """Center on fixed stock near a rail end while keeping the jaws within one degree of its sides."""
+    yaws = [stock_yaw_deg * fraction for fraction in (1., .75, .5, .25, 0.)]
+    yaws.extend(stock_yaw_deg + offset for offset in (-.5, .5, -.95, .95))
+    best = None
+    for yaw in dict.fromkeys(yaws):
+        mismatch = abs(yaw - stock_yaw_deg)
+        if mismatch > 1.:
             continue
         solution = pickup(base, site, yaw, 'left', True)
-        if solution is not None:
+        if solution is None:
+            continue
+        rank = (np.linalg.norm(solution['center_offset_mm']) + .3 * abs(solution['tilt_deg']), mismatch)
+        if best is None or rank < best[0]:
             solution.update(stock_yaw_deg=stock_yaw_deg, planned_yaw_deg=yaw)
-            return solution
-    return None
+            best = rank, solution
+            if rank == (0., 0.):
+                break
+    return best[1] if best else None
 
 
 def jaw_offset_xy_mm(base, action, signed_mm):

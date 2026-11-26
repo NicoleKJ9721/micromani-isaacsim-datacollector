@@ -53,3 +53,11 @@ class SquarePickRetryTests(unittest.TestCase):
         self.assertFalse(early_single_contact([0.,0.],.0024,3.98))
         self.assertFalse(early_single_contact([.01,.02],.0024,3.98))
         self.assertFalse(early_single_contact([0.,.003],.0020082,3.98))
+
+    def test_rail_end_pick_can_center_on_f11_without_moving_the_stock(self):
+        site=np.array([-.0505450889,-.09803264588,.20049999356])
+        yaw=-.598404019637
+        solution=plan_square_pickup(np.eye(4),site,yaw)
+        np.testing.assert_allclose(solution['target_m'],site,atol=1e-7,rtol=0.)
+        self.assertLessEqual(abs(solution['tilt_deg']),1.5)
+        self.assertLess(abs(solution['planned_yaw_deg']-yaw),1.)

@@ -75,6 +75,13 @@ def configure_square_seat_contacts(stage):
     holder.GetAttribute('physxCollision:contactOffset').Set(4.e-6)
 
 
+def stock_footprint(local, world):
+    """Project the pin's machined bottom face, including when the stock is tilted."""
+    from scipy.spatial import ConvexHull
+    bottom = np.unique(world[local[:, 2] <= local[:, 2].min() + 1e-9, :2], axis=0)
+    return bottom[ConvexHull(bottom).vertices]
+
+
 def stock_floor_height(plate_triangles, footprint, bottom_z):
     """Highest flat upward tray face supporting positive area of the convex stock footprint."""
     faces = np.asarray(plate_triangles).reshape(-1, 3, 3)

@@ -1,4 +1,5 @@
 import sys
+from importlib.util import find_spec
 import unittest
 from pathlib import Path
 
@@ -25,6 +26,17 @@ class BoreMeshTest(unittest.TestCase):
         self.pin = prism([(-1.99,-1.84),(-1.84,-1.99),(1.84,-1.99),(1.99,-1.84),
                           (1.99,1.84),(1.84,1.99),(-1.84,1.99),(-1.99,1.84)],5)
         self.model = SquareBoreMesh(self.pin, self.bore)
+
+    @unittest.skipUnless(find_spec("scipy"), "requires SciPy hulls")
+    def test_tilted_stock_uses_the_projected_bottom_face(self):
+        from scipy.spatial.transform import Rotation
+        from micromani_square_bore_mesh import stock_footprint
+        floor = np.array([[-1.,-1.,0.],[1.,-1.,0.],[1.,1.,0.],[-1.,1.,0.]]) * .002
+        local = np.vstack((floor, floor + [0.,0.,.005]))
+        world = Rotation.from_euler('xy', [.02,.03], degrees=True).apply(local)
+        self.assertEqual(sum(world[:,2] <= world[:,2].min()+1e-9), 1)
+        expected = sorted(map(tuple,world[:4,:2]))
+        self.assertEqual(sorted(map(tuple,stock_footprint(local,world))), expected)
 
     def test_an_axial_slice_with_side_offset_and_yaw(self):
         pin = np.eye(4)

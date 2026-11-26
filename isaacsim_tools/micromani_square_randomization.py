@@ -48,18 +48,16 @@ def seat_square_stock(stage, stage_id, peg_path, peg):
     """Place the reset pin on its pocket floor, then let contact wake its dynamic body."""
     from pxr import PhysicsSchemaTools
     from omni.physx import get_physx_simulation_interface
-    from scipy.spatial import ConvexHull
     from scipy.spatial.transform import Rotation
     from micromani_clearance import stage_triangles
-    from micromani_square_bore_mesh import PLATE, stock_floor_height
+    from micromani_square_bore_mesh import PLATE, stock_floor_height, stock_footprint
 
     xyz, quat = peg.get_world_poses()
     mesh_path = peg_path + '/Mesh'
     local = stage_triangles(stage, mesh_path, peg_path)
     surface = Rotation.from_quat(quat[0][[1, 2, 3, 0]]).apply(local) + xyz[0]
     lowest = surface[:, 2].min()
-    bottom = np.unique(surface[surface[:, 2] <= lowest + 1e-9, :2], axis=0)
-    footprint = bottom[ConvexHull(bottom).vertices]
+    footprint = stock_footprint(local, surface)
     floor = stock_floor_height(stage_triangles(stage, PLATE), footprint, lowest)
     gap = sum(stage.GetPrimAtPath(path).GetAttribute('physxCollision:restOffset').Get()
               for path in (PLATE, mesh_path))

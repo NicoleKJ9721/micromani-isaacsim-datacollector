@@ -57,8 +57,8 @@ def held_square(peg_pose, finger_axis, contact_points):
 
 
 def fingers_clear_square_stroke(lengths_mm):
-    """Both fingers must leave the full 3 mm square insertion stroke unobstructed."""
-    return lengths_mm is not None and len(lengths_mm) == 2 and all(length >= 3. for length in lengths_mm)
+    """Leave the 3 mm square insertion stroke plus 0.1 mm clearance at both fingertips."""
+    return lengths_mm is not None and len(lengths_mm) == 2 and all(length >= 3.1 for length in lengths_mm)
 
 
 def free_pin_lengths_mm(peg_pose, insertion_end_z_mm, finger_poses, hull_vertices):

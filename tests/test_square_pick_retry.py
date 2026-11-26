@@ -44,6 +44,16 @@ class SquarePickRetryTests(unittest.TestCase):
             self.assertLess(3.95 * (np.cos(angle) + np.sin(angle)), 4.2)
             self.assertLess(result['fk_residual_um'], .01)
 
+    def test_f12_loaded_carry_has_tilt_margin_and_clear_descending_fingers(self):
+        site = np.array([-.05050022155, -.10803182423, .20049999356])
+        yaw = -.25588824037
+        plan = plan_square_pickup(np.eye(4), site, yaw, width_mm=3.95)
+        self.assertLessEqual(abs(plan['tilt_deg']), 1.55)
+        np.testing.assert_allclose(plan['target_m'], site, atol=1e-10, rtol=0.)
+        self.assertGreaterEqual(plan['action'][0], .0002 - 1e-10)
+        error = np.deg2rad(abs(plan['planned_yaw_deg'] - yaw))
+        self.assertLess(3.95 * (np.cos(error) + np.sin(error)), 4.2)
+
     def test_scheduled_displacement_reverses_at_rail_end(self):
         base=np.eye(4)
         q=np.array(pickup(base,np.array([.008,-.1,.2012]),.8,'left',False)['action'])

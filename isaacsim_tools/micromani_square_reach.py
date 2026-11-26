@@ -75,7 +75,9 @@ def plan_square_pickup(base, site, stock_yaw_deg, *, width_mm=None):
             if rank == (0., 0.):
                 break
     solution = best[1] if best else None
-    if width_mm is None or (solution and np.linalg.norm(solution['center_offset_mm']) < 1e-7):
+    centered = solution if solution and np.linalg.norm(solution['center_offset_mm']) < 1e-7 else None
+    # Leave angular margin for pin deflection during loaded travel.
+    if width_mm is None or (centered and abs(centered['tilt_deg']) <= 1.55):
         return solution
 
     # Leave X travel for drive error on descent. The tested finger tilt stays below 2 degrees.
@@ -97,7 +99,7 @@ def plan_square_pickup(base, site, stock_yaw_deg, *, width_mm=None):
     if required_rails(yaw)[0] < margin:
         lower_yaw = np.rad2deg(JOINT_LIMITS[CONTROL_ORDER[4]][0])
         if required_rails(lower_yaw)[0] < margin:
-            return None
+            return centered
         while yaw - lower_yaw > 1e-8:
             middle = (lower_yaw + yaw) / 2
             if required_rails(middle)[0] >= margin:
@@ -108,10 +110,10 @@ def plan_square_pickup(base, site, stock_yaw_deg, *, width_mm=None):
     error = np.deg2rad(abs(yaw - stock_yaw_deg))
     projected_width = width_mm * (np.cos(error) + np.sin(error))
     if projected_width >= 2000 * pick_half_opening_m(width_mm, 0.):
-        return None
+        return centered
     action[:3] = required_rails(yaw)
     if np.any(action[:3] < low) or np.any(action[:3] > high):
-        return None
+        return centered
     action[4] = np.deg2rad(yaw)
     return dict(action=action.tolist(), target_m=site.tolist(), center_offset_mm=[0., 0., 0.],
                 tilt_deg=-1.55, fk_residual_um=float(np.linalg.norm(center(action) - site) * 1e6),

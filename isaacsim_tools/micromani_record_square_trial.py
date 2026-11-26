@@ -291,6 +291,13 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                     recording.append(world, cameras, get_control_state(robot, get_dof_names(robot)),
                                      q, fingers, truth)
                     if phase in HELD_PHASES:
+                        grasp = truth['grasp']
+                        if not grasp['passed']:
+                            check_grasp_batch()
+                            raise SquareTrialFailure(
+                                f"square hold lost during {phase} at frame {recording.session.frame_count - 1}: "
+                                f"bilateral={grasp['bilateral']}, exposed_mm={grasp['exposed_mm']}, "
+                                f"axis_error_deg={grasp['axis_error_deg']}")
                         current_grip = relative_pose(np.asarray(truth['finger_pose_m']),np.asarray(truth['peg_pose_m']))
                         if grip_reference is None:
                             grip_reference = current_grip

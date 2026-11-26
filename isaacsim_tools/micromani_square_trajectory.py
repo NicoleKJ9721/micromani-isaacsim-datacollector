@@ -81,6 +81,9 @@ def audit(directory, microscope):
     view = {}
     insertion_in_frame = True
     moving_with_grip = 0
+    held_frames = 0
+    missing_grasp = 0
+    first_bad_grasp = None
     for i, (f, t) in enumerate(zip(frames, truth)):
         stamp, phase = f['simulation_time'], t['phase']
         if i != f['frame_index'] or i != t['frame_index'] or abs(stamp-t['sim_time_s']) > 1e-6:
@@ -115,6 +118,13 @@ def audit(directory, microscope):
             slip, angle = grip_drift(ref, relative_pose(finger, peg))
             max_slip, max_turn = max(max_slip, slip), max(max_turn, angle)
             moving_with_grip += 1
+        if phase in HELD_PHASES:
+            held_frames += 1
+            grasp = t.get('grasp')
+            if grasp is None:
+                missing_grasp += 1
+            elif not grasp['passed'] and first_bad_grasp is None:
+                first_bad_grasp = i
         if phase == 'align':
             tare.append(f['observation_force_torque'][:3])
         if phase == 'insert':
@@ -146,6 +156,7 @@ def audit(directory, microscope):
         'rotation_speed': bool(angle_phases and all(angular[p] <= angular_limits[p]*1.1 for p in angle_phases)),
         'jaw_speed': max(jaw.values(),default=0) <= 1.1,
         'grip_slip': bool(moving_with_grip and max_slip < .1 and max_turn < 1),
+        'held_grasp': bool(moving_with_grip and not missing_grasp and first_bad_grasp is None),
         'part_speed': max_part_speed < .2,
         'left_wrist_load': peak is not None and peak < .5,
         'square_wall': min_wall is not None and min_wall >= 0,
@@ -154,6 +165,8 @@ def audit(directory, microscope):
                 tcp_source='rigid_body' if measured_tcp else 'measured_joint_fk',
                 fail_reasons=[key for key,passed in checks.items() if not passed],
                 speed_by_phase_mm_s=speed, angular_by_phase_deg_s=angular, jaw_by_phase_mm_s=jaw,
+                held_grasp=dict(frames=held_frames,missing_frames=missing_grasp,
+                                first_failed_frame=first_bad_grasp),
                 maximum_part_speed_m_s=max_part_speed, slip_mm=max_slip if moving_with_grip else None,
                 slip_deg=max_turn if moving_with_grip else None, wrist_peak_above_tare_N=peak,
                 wall_clearance_mm=min_wall, visible_boxes=view)

@@ -34,10 +34,24 @@ class InsertionMonitor:
     def __init__(self, stamp, height_mm):
         self.stamp = stamp
         self.height_mm = height_mm
+        self.contact_since = None
 
-    def observe(self, stamp, height_mm, force_n):
+    def contact(self, stamp, force_n):
         if force_n >= .5:
             return 'force_limit'
+        # Require the measured rise to persist for a complete acquisition frame.
+        if force_n < .05:
+            self.contact_since = None
+        elif self.contact_since is None:
+            self.contact_since = stamp
+        elif stamp-self.contact_since >= 1/30:
+            return 'contact_rise'
+        return None
+
+    def observe(self, stamp, height_mm, force_n):
+        contact = self.contact(stamp, force_n)
+        if contact:
+            return contact
         if stamp-self.stamp >= 1.:
             stalled = self.height_mm-height_mm < .001 and height_mm > .06
             self.stamp, self.height_mm = stamp,height_mm

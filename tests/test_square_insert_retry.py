@@ -21,3 +21,15 @@ class SquareRetryTests(unittest.TestCase):
         self.assertIsNone(guard.observe(1.01,2.83,.01))
         self.assertIsNone(guard.observe(1.8,2.83,.01))
         self.assertEqual(guard.observe(2.02,2.83,.01),'stalled')
+
+    def test_sub_limit_force_must_persist_and_dropouts_reset_the_contact_clock(self):
+        guard=InsertionMonitor(0.,3.)
+        for stamp,load in ((.01,.054),(.02,.036),(.03,.063),(.055,.063)):
+            self.assertIsNone(guard.observe(stamp,2.99,load))
+        self.assertEqual(guard.observe(.065,2.99,.063),'contact_rise')
+        self.assertEqual(guard.observe(.066,2.99,.504),'force_limit')
+
+    def test_probe_dwell_at_clearance_is_not_a_stalled_insertion(self):
+        guard=InsertionMonitor(0.,3.)
+        self.assertIsNone(guard.contact(0.,.009))
+        self.assertIsNone(guard.contact(1.1,.009))

@@ -364,7 +364,9 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                     peak_force_n = max(peak_force_n, force_n)
                     if insertion_monitor is not None:
                         height_mm = float((peg_now[:3,3]-block_now[:3,3]) @ block_now[:3,2])*1000
-                        reason = insertion_monitor.observe(float(world.current_time), height_mm, force_n)
+                        now = float(world.current_time)
+                        reason = (insertion_monitor.contact(now, force_n) if phase=='probe' else
+                                  insertion_monitor.observe(now, height_mm, force_n))
                         if reason:
                             check_grasp_batch()
                             raise InsertionInterrupted(reason,height_mm,force_n)
@@ -626,11 +628,19 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                 part, seat = pose(peg),pose(block)
                 relative = seat[:3,:3].T @ part[:3,:3]
                 corner_depth = .5*width*.001*np.abs(relative[2,:2]).sum()
-                align_part(above_block(.003003+corner_depth)+lateral,.15,check_bore=True)
-                move(q,physics_hz,check_bore=True)
+                insertion_monitor = InsertionMonitor(float(world.current_time),3.2)
+                contact_stop = None
+                try:
+                    align_part(above_block(.003003+corner_depth)+lateral,.15,check_bore=True)
+                    move(q,physics_hz,check_bore=True)
+                except InsertionInterrupted as stop:
+                    contact_stop = dict(kind='probe_contact',sim_time_s=float(world.current_time),**stop.reading)
+                    insertion_attempts.append(contact_stop)
+                finally:
+                    insertion_monitor = None
                 probe_load = float(np.linalg.norm(np.asarray(read_force_torque(robot,indices,'HKVL-36A')[1][:3])-force_tare))
                 predicted = axial_sweep_clearance(pose(peg),pose(block),width,seat_gap_mm=0.)
-                if predicted is not None and predicted < 0:
+                if contact_stop is None and predicted is not None and predicted < 0:
                     insertion_attempts.append(dict(kind='precontact_correction',requested_dx_mm=dx_mm,
                                                    predicted_wall_gap_mm=predicted,measured_wrist_change_N=probe_load))
                 operator_event = {'kind':'withdraw_and_recenter','dx_mm':dx_mm}

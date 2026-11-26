@@ -72,3 +72,18 @@ class ObservedEventsTests(unittest.TestCase):
         self.assertEqual(events['insertion_retries'],1)
         self.assertEqual(events['force_triggered_corrections'],1)
         self.assertEqual(events['pauses'],2)
+
+    def test_measured_probe_needs_a_withdrawal_realignment_and_reentry_to_count(self):
+        def at(i,phase,kind,x,z):
+            peg=np.eye(4);peg[:3,3]=[x*.001,0.,z*.001]
+            return dict(row(i,phase,kind),peg_pose_m=peg.tolist(),block_pose_m=np.eye(4).tolist(),width_mm=3.98)
+        frames=[at(0,'probe','withdraw_and_recenter',.026,3.006),
+                at(1,'align',None,0.,3.2),at(2,'insert',None,0.,3.19)]
+        record=dict(kind='probe_contact',reason='contact_rise',force_N=.063,height_mm=3.006,sim_time_s=0.)
+        result=observed_events(frames,{'insertion_attempts':[record]})
+        self.assertEqual(result['force_triggered_corrections'],1)
+        self.assertEqual(result['insertion_retries'],1)
+        self.assertEqual(result['preventive_corrections'],0)
+        self.assertEqual(result['witnesses'][-1]['prior_stop'],record)
+        self.assertEqual(observed_events(frames[:2],{'insertion_attempts':[record]})['insertion_retries'],0)
+        self.assertEqual(observed_events(frames,{})['insertion_retries'],0)

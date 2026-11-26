@@ -8,6 +8,7 @@ from micromani_square_quality import axial_sweep_clearance
 def observed_events(frames, quality):
     interruptions={e['attempt']:e for e in quality.get('insertion_attempts', [])
                    if e['kind']=='interrupted_stroke'}
+    probe_stops=[e for e in quality.get('insertion_attempts',[]) if e['kind']=='probe_contact']
     summary=dict(pickup_retries=0,insertion_retries=0,force_triggered_corrections=0,
                  preventive_corrections=0,pauses=0,lateral_adjustments=0,witnesses=[])
     withdrawal=None
@@ -24,15 +25,20 @@ def observed_events(frames, quality):
                 height_mm=float((peg[:3,3]-block[:3,3])@block[:3,2])*1000
                 margin=axial_sweep_clearance(peg,block,frame['width_mm'])
                 if margin is not None and margin<0.:
-                    withdrawal=dict(start_frame=frame['frame_index'],height_mm=height_mm,initial_wall_mm=margin)
+                    stop=next((e for e in probe_stops if 0 <= frame['sim_time_s']-e['sim_time_s'] <= 1/30+1e-6),None)
+                    withdrawal=dict(start_frame=frame['frame_index'],height_mm=height_mm,initial_wall_mm=margin,stop=stop)
         if withdrawal is not None and phase=='align':
             peg,block=np.asarray(frame['peg_pose_m']),np.asarray(frame['block_pose_m'])
             height_mm=float((peg[:3,3]-block[:3,3])@block[:3,2])*1000
             margin=axial_sweep_clearance(peg,block,frame['width_mm'])
             if margin is not None and margin>0. and height_mm>withdrawal['height_mm']:
-                summary['preventive_corrections']+=1
-                summary['witnesses'].append(dict(kind='preventive_realignment',frame=frame['frame_index'],
-                    time_s=frame['sim_time_s'],start_frame=withdrawal['start_frame'],
+                stop=withdrawal.get('stop')
+                if stop is None:
+                    summary['preventive_corrections']+=1
+                else:
+                    insertion_pending=stop
+                summary['witnesses'].append(dict(kind='measured_contact_realignment' if stop else 'preventive_realignment',
+                    frame=frame['frame_index'],time_s=frame['sim_time_s'],start_frame=withdrawal['start_frame'],
                     measured_axial_rise_mm=height_mm-withdrawal['height_mm'],
                     initial_wall_mm=withdrawal['initial_wall_mm'],aligned_wall_mm=margin))
                 withdrawal=None
@@ -66,7 +72,7 @@ def observed_events(frames, quality):
                 insertion_pending=evidence
         if phase=='insert' and insertion_pending is not None:
             summary['insertion_retries']+=1
-            summary['force_triggered_corrections']+=int(insertion_pending['reason']=='force_limit')
+            summary['force_triggered_corrections']+=int(insertion_pending['reason'] in ('force_limit','contact_rise'))
             summary['witnesses'].append(dict(kind='insertion_reentry',prior_stop=insertion_pending,**witness))
             insertion_pending=None
         if kind=='pause':

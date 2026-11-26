@@ -229,3 +229,5 @@ python3 scripts/report_square_batch.py --out outputs/collection/T3/batch_01 "${t
 批次报告生成后，运行 `.venv-lerobot/bin/python isaacsim_tools/micromani_square_review.py --batch outputs/collection/T3/batch_01/report.json outputs/collection/T3/batch_01/keyframes`。程序按批号从正式成功示范中随机抽取三条，每条保存五张同步关键帧拼图。抽中的示范编号和各图对应的帧号分别见 `selection.json` 和每条示范的 `keyframes.json`。
 
 单独核查一次试采时，运行 `.venv-lerobot/bin/python isaacsim_tools/micromani_square_review.py <单条试次的raw目录> <新的图片输出目录>`。它会按实际发生的阶段抽取五路同步图，可查看夹紧时指尖位置、接触前对准、插入完成和结束状态。批次结果和逐帧回读结果分别见 `report.json` 和导出目录中的 `micromani_validation.json`。
+
+方轴试采将腕力相对接触前基线持续上升到 0.05 N（至少 1/30 s）作为退回信号，达到 0.5 N 立即触发上限检查。带偏差探孔后，只有同时记录到力触发、实际抬升、重新对准和再次入孔，才计为力触发纠偏。仅由预测间隙触发的退回单独统计。

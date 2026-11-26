@@ -6,7 +6,7 @@ from pathlib import Path
 import sys
 
 sys.path.insert(0,str(Path(__file__).resolve().parents[1]/'scripts'))
-from report_square_batch import read_attempt, summarize
+from report_square_batch import markdown, read_attempt, summarize
 
 
 def trial(name,seed=30001,passed=False):
@@ -29,6 +29,25 @@ class TestSquareBatchReport(unittest.TestCase):
         self.assertEqual(out['tiers_accepted'],{2:1})
         with self.assertRaisesRegex(ValueError,'accepted seed'):
             summarize([accepted,dict(accepted,trial='duplicate-success')])
+
+    def test_accepted_retry_coverage_pairs_plan_with_motion_for_the_same_seed(self):
+        rows=[]
+        for seed,planned,observed in [(30001,True,0),(30002,False,1),(30003,True,2),(30004,True,None)]:
+            item=dict(trial(str(seed),seed=seed,passed=True),accepted=True)
+            item['scheduled']['pickup_retries']=planned
+            item['observed']={} if observed is None else {'pickup_retries':observed}
+            rows.append(item)
+        pilot=trial('pilot',seed=30001,passed=True)
+        pilot['observed']={'pickup_retries':1}
+        report=summarize([*rows,pilot])
+        result=report['accepted_event_coverage']['pickup_retries']
+        self.assertEqual(result,dict(planned=[30001,30003,30004],confirmed=[30003],
+                                     planned_without_event=[30001],unplanned_observed=[30002],
+                                     missing_observation=[30004]))
+        self.assertIn('| 重新夹取 | 1/3 | 1 | 1 |',markdown(report))
+        del report['accepted_event_coverage']
+        self.assertIn('正式计数 4 条',markdown(report))
+
 
     def test_repeated_contact_failure_has_one_cause_even_at_different_steps(self):
         a=trial('a')

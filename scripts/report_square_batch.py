@@ -98,9 +98,24 @@ def summarize(rows):
     failures = [r for r in rows if not r['passed']]
     causes = Counter(cause for row in failures for cause in {failure_cause(msg) for msg in row['reasons']})
     observed = {}
+    coverage = {}
     for event in EVENTS:
         available = [r['observed'][event] for r in rows if r['observed'] and event in r['observed']]
         observed[event] = dict(episodes=len(available), with_event=sum(n > 0 for n in available))
+        by_seed = dict(planned=[], confirmed=[], planned_without_event=[], unplanned_observed=[], missing_observation=[])
+        for row in accepted:
+            seed = row['seed']
+            planned = row['scheduled'][event]
+            count = (row['observed'] or {}).get(event)
+            if planned:
+                by_seed['planned'].append(seed)
+            if count is None:
+                by_seed['missing_observation'].append(seed)
+            elif planned:
+                by_seed['confirmed' if count > 0 else 'planned_without_event'].append(seed)
+            elif count > 0:
+                by_seed['unplanned_observed'].append(seed)
+        coverage[event] = {key: sorted(seeds) for key,seeds in by_seed.items()}
     errors = defaultdict(list)
     for row in rows:
         for key, value in row['errors'].items():
@@ -115,7 +130,7 @@ def summarize(rows):
                 unique_seeds=len({r['seed'] for r in rows}), passed_trials=len(rows)-len(failures),
                 failures=len(failures), accepted=len(accepted), mean_duration_s=mean(r['duration_s'] for r in rows),
                 tiers_attempted=dict(Counter(r['level'] for r in rows)), tiers_accepted=dict(Counter(r['level'] for r in accepted)),
-                failure_causes=dict(causes), observed=observed,
+                failure_causes=dict(causes), observed=observed, accepted_event_coverage=coverage,
                 scheduled={event:sum(r['scheduled'][event] for r in rows) for event in EVENTS},
                 error_ranges={k:dict(min=min(v),max=max(v),samples=len(v)) for k,v in errors.items()},
                 trials=rows,batch_quality=batch_quality(rows))
@@ -146,6 +161,13 @@ def markdown(report):
         obs=report['observed'][event]
         rate=f"{obs['with_event']}/{obs['episodes']}" if obs['episodes'] else '缺少观测记录'
         lines.append(f"| {label} | {report['scheduled'][event]}/{n} | {rate} |")
+    if report['accepted'] and 'accepted_event_coverage' in report:
+        lines.extend(['','| 正式成功示范 | 按计划实际发生 / 计划条数 | 计划外实际发生 | 缺少动作观测 |',
+                      '|---|---:|---:|---:|'])
+        for event,label in zip(EVENTS,('重新夹取','重新插入','接触触发纠偏')):
+            c = report['accepted_event_coverage'][event]
+            rate = f"{len(c['confirmed'])}/{len(c['planned'])}" if c['planned'] else '无计划'
+            lines.append(f"| {label} | {rate} | {len(c['unplanned_observed'])} | {len(c['missing_observation'])} |")
     lines.extend(['','| 误差参数 | 最小值 | 最大值 | 有记录的试次 |','|---|---:|---:|---:|'])
     for key,bounds in sorted(report['error_ranges'].items()):
         lines.append(f"| {key} | {bounds['min']:g} | {bounds['max']:g} | {bounds['samples']} |")

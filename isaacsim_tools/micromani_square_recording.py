@@ -64,6 +64,12 @@ class SquareRecording:
         self.truth.write(json.dumps(dict(frame_index=self.session.frame_count-1,
                                          sim_time_s=float(world.current_time), **privileged),allow_nan=False)+'\n')
 
+    def finish_trial(self, quality, *, formal):
+        passed = quality['passed']
+        quality['trial_kind'] = 'formal_collection' if formal else 'recording_commissioning'
+        quality['counted_as_accepted_demonstration'] = bool(formal and passed)
+        self.finish(passed if formal or not passed else None, quality)
+
     def finish(self, passed, quality):
         self.truth.close()
         self.session.active['quality'] = quality

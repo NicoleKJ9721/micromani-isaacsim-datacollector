@@ -18,7 +18,7 @@ def select_rows(rows,seed,count,level):
     return selected
 
 
-def passed(folder,row):
+def passed(folder,row,formal=False):
     physics=folder/'engine.physics.json'
     quality=folder/'trial/quality.json'
     session=folder/'trial/raw/session.json'
@@ -31,11 +31,13 @@ def passed(folder,row):
     episode,=json.loads(session.read_text())['episodes']
     if episode['randomization']['schedule']!=row:
         raise ValueError(f'pilot seed has changed schedule: {folder}')
+    if formal and (not result.get('counted_as_accepted_demonstration') or episode['outcome']!='success'):
+        return False
     return (result['passed'] and episode['quality']==result and episode['status']=='saved'
             and episode['outcome'] in ('unlabeled','success') and episode['frames']>0)
 
 
-def collect(root,rows,resume,launch):
+def collect(root,rows,resume,launch,formal=False):
     root.mkdir(parents=True,exist_ok=resume)
     with (root/'writer.lock').open('a') as lock:
         fcntl.flock(lock,fcntl.LOCK_EX|fcntl.LOCK_NB)
@@ -43,14 +45,15 @@ def collect(root,rows,resume,launch):
             slot=root/str(row['seed'])
             slot.mkdir(exist_ok=True)
             attempts=sorted(slot.glob('attempt_*'))
-            if any(passed(folder,row) for folder in attempts):
-                print(f"Reusing saved {row['pocket']} pilot, seed {row['seed']}",flush=True)
+            label='formal trial' if formal else 'pilot'
+            if any(passed(folder,row,formal) for folder in attempts):
+                print(f"Reusing saved {row['pocket']} {label}, seed {row['seed']}",flush=True)
                 continue
             folder=slot/f'attempt_{len(attempts):04d}'
             folder.mkdir()
-            print(f"Recording {row['pocket']} pilot at {folder}",flush=True)
-            if launch(row,folder,lock.fileno())!=0 or not passed(folder,row):
-                print(f"Pilot stopped at {folder}",flush=True)
+            print(f"Recording {row['pocket']} {label} at {folder}",flush=True)
+            if launch(row,folder,lock.fileno())!=0 or not passed(folder,row,formal):
+                print(f"{label.capitalize()} stopped at {folder}",flush=True)
                 return False
     return True
 
@@ -65,6 +68,7 @@ def main():
     parser.add_argument('--count',type=int,required=True,help='number of scheduled pilot episodes')
     parser.add_argument('--level',type=int,choices=(1,2,3))
     parser.add_argument('--resume',action='store_true',help='reuse verified pilots and retry incomplete seeds in a fresh directory')
+    parser.add_argument('--formal',action='store_true',help='record scheduled demonstrations after pilot verification')
     args=parser.parse_args()
     schedule=args.schedule.resolve()
     replay=args.grip_replay.resolve()
@@ -77,8 +81,10 @@ def main():
                  '--split-fingers','--level',str(row['tier']),'--slot',row['pocket'].split('-')[1],
                  '--seed',str(row['seed']),'--schedule',str(schedule),'--grip-replay',str(replay),
                  '--drive-limit-n',str(fit['drive_cap_N']),'--out',str(folder/'trial')]
+        if args.formal:
+            command.append('--formal')
         return subprocess.call(command,pass_fds=(lockfd,),cwd=ROOT)
-    return collect(args.session.resolve(),rows,args.resume,launch)
+    return collect(args.session.resolve(),rows,args.resume,launch,formal=args.formal)
 
 
 if __name__=='__main__':

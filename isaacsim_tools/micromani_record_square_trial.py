@@ -22,7 +22,9 @@ class InsertionInterrupted(Exception):
         self.reading = dict(reason=reason,height_mm=height_mm,force_N=force_n)
 
 
-def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, physics_hz=None, grip_replay=None, split_fingers=False, pick_height_mm=2.5):
+def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, physics_hz=None, grip_replay=None, split_fingers=False, pick_height_mm=2.5, formal=False):
+    if formal and (schedule is None or sensor_frames):
+        raise ValueError('formal square recording requires a scheduled full trial')
     fit = json.loads(grip_replay.read_text()) if grip_replay else None
     if fit is not None:
         if fit.get('kind') != 'square_contact_replay' or not fit.get('passed') or fit.get('mesh_hits'):
@@ -374,7 +376,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             result['all_tray_part_speed'] = stock_speed.report()
             recording.truth.flush()
             result['observed_behaviour'] = recorded_events(recording.directory,result)
-            recording.finish(None if result['passed'] else False,result)
+            recording.finish_trial(result,formal=formal)
             (out/'quality.json').write_text(json.dumps(result,indent=2,allow_nan=False))
             return result['passed']
 
@@ -718,8 +720,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                               maximum_block_drift_mm=peak_block_drift_mm,final_wall_clearance_mm=final_wall)
                 result['passed'] = bool(abs(final_offset[2]) < .0001 and peak_block_drift_mm<.2
                                         and final_wall is not None and final_wall>=0.)
-        result.update(phase_times_s=phase_stamps,phase_history=phase_history,maximum_workpiece_speed_m_s=max_speed,
-                      trial_kind='recording_commissioning',counted_as_accepted_demonstration=False)
+        result.update(phase_times_s=phase_stamps,phase_history=phase_history,maximum_workpiece_speed_m_s=max_speed)
         check_grasp_batch()
         result['finger_mesh_physics_steps'] = mesh_steps
         result['finger_mesh_intersections'] = mesh_hits
@@ -738,8 +739,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         result['passed'] = not result['fail_reasons']
         return save_trial(result)
     except SquareTrialFailure as failure:
-        result = dict(trial_kind='recording_commissioning', counted_as_accepted_demonstration=False,
-                      passed=False, fail_reasons=[str(failure)], sim_time_s=float(world.current_time),
+        result = dict(passed=False, fail_reasons=[str(failure)], sim_time_s=float(world.current_time),
                       phase_times_s=phase_stamps,phase_history=phase_history, phases=rows, insertion_attempts=insertion_attempts,
                       peak_wrist_force_above_tare_physics_N=peak_force_n if force_tare is not None else None,
                       minimum_wall_clearance_mm=minimum_clearance_mm,
@@ -774,5 +774,6 @@ if __name__ == '__main__':
     parser.add_argument('--grip-replay',type=Path,help='use jaw drive, solver clock and contact settings from a passed square pickup')
     parser.add_argument('--split-fingers',action='store_true',help='use separate SDFs for each model-left tip and shank')
     parser.add_argument('--pick-height-mm',type=float,default=2.5,help='closed square pickup height above tray, 2.0 to 2.8 mm')
+    parser.add_argument('--formal',action='store_true',help='label scheduled trials with their verified outcome and count passing demonstrations')
     args=parser.parse_args()
-    sys.exit(0 if main(args.out,args.drive_limit_n,args.level,args.slot,args.seed,args.sensor_frames,args.schedule,args.physics_hz,args.grip_replay,args.split_fingers,args.pick_height_mm) else 1)
+    sys.exit(0 if main(args.out,args.drive_limit_n,args.level,args.slot,args.seed,args.sensor_frames,args.schedule,args.physics_hz,args.grip_replay,args.split_fingers,args.pick_height_mm,formal=args.formal) else 1)

@@ -60,3 +60,21 @@ class SquarePilotResumeTests(unittest.TestCase):
         self.assertEqual(select_rows(rows,30000,1,2),ROWS[1:2])
         with self.assertRaises(ValueError):
             select_rows(rows,30002,2,None)
+
+    def test_a_passing_commissioning_run_is_rerecorded_for_formal_collection(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            root=Path(tmp)/'batch'
+            def launch(row,folder,lock):
+                formal=folder.name=='attempt_0001'
+                quality=dict(passed=True,counted_as_accepted_demonstration=formal)
+                episode=dict(status='saved',outcome='success' if formal else 'unlabeled',frames=4,
+                             randomization={'schedule':row},quality=quality)
+                (folder/'trial/raw').mkdir(parents=True)
+                (folder/'trial/raw/session.json').write_text(json.dumps({'episodes':[episode]}))
+                (folder/'trial/quality.json').write_text(json.dumps(quality))
+                (folder/'engine.physics.json').write_text(json.dumps({'physics_log_clean':True,'child_exit_code':0}))
+                return 0
+            self.assertTrue(collect(root,ROWS[:1],False,launch))
+            self.assertTrue(collect(root,ROWS[:1],True,launch,formal=True))
+            self.assertTrue(collect(root,ROWS[:1],True,launch,formal=True))
+            self.assertEqual(len(list((root/'30000').glob('attempt_*'))),2)

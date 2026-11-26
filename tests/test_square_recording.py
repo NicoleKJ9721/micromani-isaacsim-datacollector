@@ -105,3 +105,17 @@ class SquareClockTests(unittest.TestCase):
                 self.assertAlmostEqual(job.drive(home,1.)[3],home[3]+job.errors.rotary[3])
             finally:
                 job.interrupt('rotary profile test')
+
+    def test_only_requested_formal_success_counts_and_failed_attempts_stay_saved(self):
+        from unittest.mock import Mock
+        for formal,passed,outcome,accepted in (
+                (False,True,None,False),(False,False,False,False),
+                (True,True,True,True),(True,False,False,False)):
+            with self.subTest(formal=formal,passed=passed):
+                job=SquareRecording.__new__(SquareRecording)
+                job.finish=Mock()
+                quality={'passed':passed,'fail_reasons':[] if passed else ['lost grip']}
+                job.finish_trial(quality,formal=formal)
+                job.finish.assert_called_once_with(outcome,quality)
+                self.assertEqual(quality['counted_as_accepted_demonstration'],accepted)
+                self.assertEqual(quality['trial_kind'],'formal_collection' if formal else 'recording_commissioning')

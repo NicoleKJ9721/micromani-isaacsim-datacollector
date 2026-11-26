@@ -40,6 +40,21 @@ class TestSquareBatchReport(unittest.TestCase):
         self.assertEqual(out['accepted'],0)
         self.assertEqual(out['error_ranges']['action_latency_frames'],{'min':2,'max':2,'samples':2})
 
+    def test_tray_collisions_at_different_steps_trigger_batch_review(self):
+        rows = [dict(trial(str(i), seed=30000+i, passed=i<21), formal=True, accepted=i<21)
+                for i in range(25)]
+        reasons = ['square peg intersects tray at physics step 3510',
+                   'square peg intersects tray at physics step 4798',
+                   'square holder intersects finger meshes at physics step 3510',
+                   'square peg intersects finger meshes at physics step 3510']
+        for row, reason in zip(rows[-4:], reasons):
+            row['reasons'] = [reason]
+        report = summarize(rows)
+        self.assertEqual(report['batch_quality']['stop_reasons'], ['dominant_failure'])
+        self.assertEqual(report['failure_causes'], {'peg_tray_mesh_intersection':2,
+                         'finger_holder_mesh_intersection':1, 'finger_peg_mesh_intersection':1})
+        self.assertEqual(report['trials'][-4]['reasons'], [reasons[0]])
+
     def test_grip_drift_uses_stage_for_failure_family_and_keeps_observations(self):
         item=trial('held')
         item['reasons']=['square grip changed during carry: 0.106886 mm, 0.531709 deg']

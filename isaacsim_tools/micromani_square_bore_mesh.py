@@ -39,6 +39,12 @@ class SquareBoreMesh:
     def floor_gap_mm(self, peg_pose, support_z_m):
         return float((peg_pose[2,3]-support_z_m)*1000. + (self.vertices @ peg_pose[2,:3]).min())
 
+    def seat_measurement(self, peg_pose, block_pose, support_z_m):
+        floor = self.floor_gap_mm(peg_pose, support_z_m)
+        wall = self.clearance(peg_pose, block_pose)
+        return dict(floor_gap_mm=floor, wall_gap_mm=wall,
+                    seated=0. <= floor < .1 and wall is not None and wall >= 0.)
+
     def clearance(self, peg_pose, block_pose):
         """Return mm to the closest hole face over the depth occupied by the pin."""
         inverse = block_pose[:3,:3].T

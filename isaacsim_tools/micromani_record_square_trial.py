@@ -703,9 +703,10 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
             block_end, peg_end = pose(block), pose(peg)
             axial_error = float((block_end[:3, :3].T @ (peg_end[:3, 3] - block_end[:3, 3]))[2]) * 1000
             drift = float(np.linalg.norm(block_end[:3, 3] - initial_block))*1000
-            result.update(bottom_error_mm=axial_error, block_drift_mm=drift,
+            released_seat = bore_mesh.seat_measurement(peg_end, block_end, seat_floor)
+            result.update(released_seat=released_seat, bottom_error_mm=axial_error, block_drift_mm=drift,
                           minimum_wall_clearance_mm=min(insertion_samples) if insertion_samples else None)
-            result['passed'] = bool(insertion_samples and abs(axial_error)<.1 and drift<.2 and
+            result['passed'] = bool(insertion_samples and released_seat['seated'] and abs(axial_error)<.1 and drift<.2 and
                                     max(rows['released']['finger_force_N']) <= 1e-5)
             if result['passed']:
                 mark('return_home')
@@ -722,9 +723,10 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                 final_block,final_peg = pose(block),pose(peg)
                 final_offset = final_block[:3,:3].T @ (final_peg[:3,3]-final_block[:3,3])
                 final_wall = square_bore_clearance(final_peg,final_block,width)
-                result.update(final_seated_height_mm=float(final_offset[2])*1000,
+                final_seat = bore_mesh.seat_measurement(final_peg, final_block, seat_floor)
+                result.update(final_seat=final_seat, final_seated_height_mm=float(final_offset[2])*1000,
                               maximum_block_drift_mm=peak_block_drift_mm,final_wall_clearance_mm=final_wall)
-                result['passed'] = bool(abs(final_offset[2]) < .0001 and peak_block_drift_mm<.2
+                result['passed'] = bool(final_seat['seated'] and abs(final_offset[2]) < .0001 and peak_block_drift_mm<.2
                                         and final_wall is not None and final_wall>=0.)
         result.update(phase_times_s=phase_stamps,phase_history=phase_history,maximum_workpiece_speed_m_s=max_speed)
         check_grasp_batch()

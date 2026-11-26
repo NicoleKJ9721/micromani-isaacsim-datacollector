@@ -54,3 +54,20 @@ class BoreMeshTest(unittest.TestCase):
         a = .01
         peg[:3,:3] = [[np.cos(a),0,np.sin(a)],[0,1,0],[-np.sin(a),0,np.cos(a)]]
         self.assertAlmostEqual(self.model.floor_gap_mm(peg,.197), .04-1.99*np.sin(a))
+
+    def test_seat_verdict_checks_the_fixed_floor_even_if_the_holder_moves_with_the_pin(self):
+        support = .197
+        block = np.eye(4)
+        peg = np.eye(4)
+        for gap_mm, expected in ((.003,True),(.099,True),(.12,False),(-.001,False)):
+            block[2,3] = peg[2,3] = support + gap_mm*.001
+            with self.subTest(gap_mm=gap_mm):
+                state = self.model.seat_measurement(peg,block,support)
+                self.assertAlmostEqual(state['floor_gap_mm'],gap_mm)
+                self.assertAlmostEqual(state['wall_gap_mm'],.01)
+                self.assertEqual(state['seated'],expected)
+        peg[2,3] = block[2,3] = support + .000003
+        peg[0,3] = .000011
+        self.assertFalse(self.model.seat_measurement(peg,block,support)['seated'])
+        block[2,3] += .010
+        self.assertFalse(self.model.seat_measurement(peg,block,support)['seated'])

@@ -56,8 +56,8 @@ def pickup(base, site, yaw_deg, side, allow_offset):
     return best[1] if best else None
 
 
-def plan_square_pickup(base, site, stock_yaw_deg):
-    """Center on fixed stock near a rail end while keeping the jaws within one degree of its sides."""
+def plan_square_pickup(base, site, stock_yaw_deg, *, width_mm=None):
+    """Use the measured square width to center a rail-limited grasp inside the open jaws."""
     yaws = [stock_yaw_deg * fraction for fraction in (1., .75, .5, .25, 0.)]
     yaws.extend(stock_yaw_deg + offset for offset in (-.5, .5, -.95, .95))
     best = None
@@ -74,7 +74,48 @@ def plan_square_pickup(base, site, stock_yaw_deg):
             best = rank, solution
             if rank == (0., 0.):
                 break
-    return best[1] if best else None
+    solution = best[1] if best else None
+    if width_mm is None or (solution and np.linalg.norm(solution['center_offset_mm']) < 1e-7):
+        return solution
+
+    # Leave X travel for drive error on descent. The tested finger tilt stays below 2 degrees.
+    action = np.array(DEFAULT_HOME_ACTION)
+    action[5:7] = [np.deg2rad(-91.55), .0031]
+    def center(q):
+        return (base @ tcp(q, 'left'))[:3, 3]
+
+    jac = np.column_stack([(center(action + delta * 1e-5) - center(action)) / 1e-5
+                           for delta in np.eye(14)[:3]])
+    def required_rails(yaw):
+        q = action.copy()
+        q[4] = np.deg2rad(yaw)
+        return q[:3] + np.linalg.solve(jac, site - center(q))
+
+    low, high = np.array([JOINT_LIMITS[name] for name in CONTROL_ORDER[:3]]).T
+    margin = low[0] + .0002
+    yaw = stock_yaw_deg
+    if required_rails(yaw)[0] < margin:
+        lower_yaw = np.rad2deg(JOINT_LIMITS[CONTROL_ORDER[4]][0])
+        if required_rails(lower_yaw)[0] < margin:
+            return None
+        while yaw - lower_yaw > 1e-8:
+            middle = (lower_yaw + yaw) / 2
+            if required_rails(middle)[0] >= margin:
+                lower_yaw = middle
+            else:
+                yaw = middle
+        yaw = lower_yaw
+    error = np.deg2rad(abs(yaw - stock_yaw_deg))
+    projected_width = width_mm * (np.cos(error) + np.sin(error))
+    if projected_width >= 2000 * pick_half_opening_m(width_mm, 0.):
+        return None
+    action[:3] = required_rails(yaw)
+    if np.any(action[:3] < low) or np.any(action[:3] > high):
+        return None
+    action[4] = np.deg2rad(yaw)
+    return dict(action=action.tolist(), target_m=site.tolist(), center_offset_mm=[0., 0., 0.],
+                tilt_deg=-1.55, fk_residual_um=float(np.linalg.norm(center(action) - site) * 1e6),
+                stock_yaw_deg=stock_yaw_deg, planned_yaw_deg=yaw)
 
 
 def jaw_offset_xy_mm(base, action, signed_mm):

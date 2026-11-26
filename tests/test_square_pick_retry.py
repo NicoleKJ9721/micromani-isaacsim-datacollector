@@ -31,6 +31,19 @@ class SquarePickRetryTests(unittest.TestCase):
         np.testing.assert_allclose(solution['target_m'],site+np.array(solution['center_offset_mm'])*.001)
         self.assertLess(abs(solution['tilt_deg']),2.)
 
+    def test_known_square_width_allows_centered_grips_at_the_f13_rail_end(self):
+        for x, y, yaw in [(-.0504504554, -.1179696992, .440781814),
+                          (-.0505337939, -.1179987639, .254444152)]:
+            site = np.array([x, y, .2004999936])
+            result = plan_square_pickup(np.eye(4), site, yaw, width_mm=3.95)
+            np.testing.assert_allclose(result['center_offset_mm'], 0., atol=1e-8)
+            np.testing.assert_allclose(result['target_m'], site, atol=1e-10, rtol=0.)
+            self.assertAlmostEqual(result['action'][0], .0002, places=8)
+            self.assertAlmostEqual(result['tilt_deg'], -1.55)
+            angle = np.deg2rad(abs(result['planned_yaw_deg'] - yaw))
+            self.assertLess(3.95 * (np.cos(angle) + np.sin(angle)), 4.2)
+            self.assertLess(result['fk_residual_um'], .01)
+
     def test_scheduled_displacement_reverses_at_rail_end(self):
         base=np.eye(4)
         q=np.array(pickup(base,np.array([.008,-.1,.2012]),.8,'left',False)['action'])

@@ -221,7 +221,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
         site = pose(peg)[:3,3].copy()
         descent_z, pick_z, lift_z = square_pick_heights(tray_top_m, pick_height_mm)
         site[2] = pick_z
-        solution = plan_square_pickup(base, site, peg_reset['yaw_deg'])
+        solution = plan_square_pickup(base, site, peg_reset['yaw_deg'], width_mm=width)
         if solution is None: raise ValueError(f'square pickup outside joint travel: {peg_path}')
         q = np.array(solution['action'])
         offset = np.asarray(solution['center_offset_mm'])[:2]*.001

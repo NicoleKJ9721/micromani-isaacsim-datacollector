@@ -269,7 +269,7 @@ def main(out, drive_limit_n, level, slot, seed, sensor_frames=0, schedule=None, 
                 contacts.append(points)
                 forces.append(force)
                 patches.append(patch)
-            row = held_square(part, first[:3, 0], contacts)
+            row = held_square(part, (first[:3, 0], second[:3, 0]), contacts)
             row['free_pin_lengths_mm'] = (free_pin_lengths_mm(part, insertion_end_z_mm, (first, second), tip_hulls)
                                           if row['bilateral'] else None)
             row['passed'] = row['passed'] and fingers_clear_square_stroke(row['free_pin_lengths_mm'])

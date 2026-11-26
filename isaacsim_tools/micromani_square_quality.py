@@ -44,15 +44,16 @@ class TrayPartSpeeds:
 def held_square(peg_pose, finger_axis, contact_points):
     """Measure free length from the insertion end to the nearest loaded contact."""
     up = peg_pose[:3, 2]
-    unit = np.asarray(finger_axis, dtype=float)
-    cosine = abs(up @ unit) / np.linalg.norm(unit)
-    tilt = float(np.degrees(np.arccos(np.clip(cosine, -1, 1))))
+    axes = np.atleast_2d(np.asarray(finger_axis, dtype=float))
+    cosines = np.abs(axes @ up) / np.linalg.norm(axes, axis=1)
+    angles = np.degrees(np.arccos(np.clip(cosines, 0., 1.)))
+    tilt = float(angles.max())
     bilateral = len(contact_points) == 2 and all(len(points) for points in contact_points)
     exposure = None
     if bilateral:
         heights = (np.concatenate(contact_points) - peg_pose[:3, 3]) @ up
         exposure = float(heights.min() * 1000)
-    return {'bilateral': bool(bilateral), 'exposed_mm': exposure, 'axis_error_deg': tilt,
+    return {'bilateral': bool(bilateral), 'exposed_mm': exposure, 'axis_error_deg': tilt, 'finger_axis_errors_deg': angles.tolist(),
             'passed': bool(bilateral and exposure >= 3.2 and tilt < 2.)}
 
 

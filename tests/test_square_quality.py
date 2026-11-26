@@ -47,6 +47,15 @@ class SquareQualityTests(unittest.TestCase):
         self.assertFalse(held_square(np.eye(4), [0, 0, 1], [contacts[0], []])['passed'])
         self.assertFalse(held_square(np.eye(4), [0, 1, 0], contacts)['passed'])
 
+    def test_hold_uses_the_worse_angle_of_the_two_measured_fingers(self):
+        contacts=[[[0.,.002,.0036]],[[0.,-.002,.0036]]]
+        for angle,passed in ((1.9,True),(2.1,False)):
+            a=np.deg2rad(angle)
+            result=held_square(np.eye(4),[[0.,0.,-1.],[np.sin(a),0.,-np.cos(a)]],contacts)
+            np.testing.assert_allclose(result['finger_axis_errors_deg'],[0.,angle],atol=1e-9)
+            self.assertAlmostEqual(result['axis_error_deg'],angle)
+            self.assertEqual(result['passed'],passed)
+
     def test_bore_boundary_when_aligned_offset_and_rotated(self):
         peg = np.eye(4)
         peg[2, 3] = .001
